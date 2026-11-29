@@ -1,4 +1,5 @@
 import { BarChart3, Check } from "lucide-react";
+import Link from "next/link";
 import { PageHero, PricingCards } from "@/components/ui-blocks";
 
 const rows = ["Projects", "AI reviews", "Analytics", "Team roles", "SSO"];
@@ -58,9 +59,9 @@ export default function PricingPage() {
             <h2 className="h2">Need a custom plan?</h2>
             <p className="muted">Enterprise teams can align security, retention, and success workflows.</p>
           </div>
-          <button className="btn btn-primary" type="button">
+          <Link className="btn btn-primary" href="/contact">
             <BarChart3 size={18} /> Contact Sales
-          </button>
+          </Link>
         </div>
       </section>
     </>

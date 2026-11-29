@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Copy, Play, RefreshCw, Save, Share2 } from "lucide-react";
+import { Copy, Play, RefreshCw, Save } from "lucide-react";
 import { PageHeader, toast } from "@/components/dashboard-ui";
 import { Crumb } from "@/components/workspace-primitives";
 import { api } from "@/lib/api";
@@ -14,34 +14,63 @@ const defaultTemplate = {
   javascript: "document.querySelector('#btn').textContent = 'Ready to build';\ndocument.querySelector('#btn').addEventListener('click', () => {\n  document.body.style.background = '#111827';\n});",
 };
 
+function getErrorMessage(error, fallback) {
+  if (typeof error === "string" && error.trim()) return error;
+  if (typeof error?.message === "string" && error.message.trim()) return error.message;
+  return fallback;
+}
+
+function createPreviewDocument(playground) {
+  const css = String(playground.css || "").replace(/<\/style/gi, "<\\/style");
+  const javascript = String(playground.javascript || "").replace(/<\/script/gi, "<\\/script");
+  return `<!doctype html>
+    <html>
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <style>${css}</style>
+      </head>
+      <body>
+        ${playground.html || ""}
+        <script>
+          try {
+            ${javascript}
+          } catch (error) {
+            console.error(error);
+          }
+        <\/script>
+      </body>
+    </html>`;
+}
+
 export default function Playground() {
   const [playgrounds, setPlaygrounds] = useState([]);
   const [selectedId, setSelectedId] = useState("");
   const [activeTab, setActiveTab] = useState("html");
   const [source, setSource] = useState(defaultTemplate);
-  const [previewHtml, setPreviewHtml] = useState("");
+  const [previewHtml, setPreviewHtml] = useState(() => createPreviewDocument(defaultTemplate));
   const [running, setRunning] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [previewStatus, setPreviewStatus] = useState("Starter preview loaded");
 
   const loadPlaygrounds = useCallback(async () => {
     try {
       setLoading(true);
       const response = await api.playgrounds.list({ page: 1, limit: 50 });
       const items = response?.data?.playgrounds || response?.playgrounds || [];
+      if (!Array.isArray(items)) throw new Error("The playground list response was invalid");
       setPlaygrounds(items);
-      if (items.length && !items.some((item) => item._id === selectedId)) {
-        setSelectedId(items[0]._id);
-      }
-      if (!items.length && !selectedId) {
-        setSource(defaultTemplate);
-      }
+      setSelectedId((currentId) =>
+        items.some((item) => item._id === currentId) ? currentId : items[0]?._id || "",
+      );
+      if (!items.length) setSource(defaultTemplate);
     } catch (err) {
-      toast(err.message || "Unable to load playgrounds", "error");
+      toast(getErrorMessage(err, "Unable to load playgrounds"), "error");
     } finally {
       setLoading(false);
     }
-  }, [selectedId]);
+  }, []);
 
   useEffect(() => {
     loadPlaygrounds();
@@ -53,41 +82,43 @@ export default function Playground() {
   );
 
   useEffect(() => {
-    if (selectedPlayground) {
-      setSource({
-        title: selectedPlayground.title || "Starter Playground",
-        description: selectedPlayground.description || "",
-        html: selectedPlayground.html || "",
-        css: selectedPlayground.css || "",
-        javascript: selectedPlayground.javascript || "",
+    if (!selectedPlayground) return;
+
+    let isCurrentSelection = true;
+    setPreviewStatus("Loading saved playground...");
+
+    api.playgrounds.get(selectedPlayground._id)
+      .then((response) => {
+        if (!isCurrentSelection) return;
+        const playground = response?.data?.playground || response?.playground;
+        if (!playground) throw new Error("Unable to load this playground");
+
+        const loadedSource = {
+          title: playground.title || "Starter Playground",
+          description: playground.description || "",
+          html: playground.html || "",
+          css: playground.css || "",
+          javascript: playground.javascript || "",
+        };
+        setSource(loadedSource);
+        setPreviewHtml(createPreviewDocument(loadedSource));
+        setPreviewStatus("Saved playground loaded");
+      })
+      .catch((err) => {
+        if (isCurrentSelection) {
+          setPreviewStatus("Unable to load saved playground");
+          toast(getErrorMessage(err, "Unable to load playground"), "error");
+        }
       });
-    }
+
+    return () => {
+      isCurrentSelection = false;
+    };
   }, [selectedPlayground]);
 
   const previewDoc = useMemo(() => {
-    return `<!doctype html>
-      <html>
-        <head>
-          <meta charset="utf-8" />
-          <meta name="viewport" content="width=device-width, initial-scale=1" />
-          <style>${source.css || ""}</style>
-        </head>
-        <body>
-          ${source.html || ""}
-          <script>
-            try {
-              ${source.javascript || ""}
-            } catch (error) {
-              console.error(error);
-            }
-          <\/script>
-        </body>
-      </html>`;
+    return createPreviewDocument(source);
   }, [source]);
-
-  useEffect(() => {
-    setPreviewHtml(previewDoc);
-  }, [previewDoc]);
 
   const savePlayground = async () => {
     try {
@@ -116,7 +147,7 @@ export default function Playground() {
 
       toast("Playground saved.", "success");
     } catch (err) {
-      toast(err.message || "Save failed", "error");
+      toast(getErrorMessage(err, "Save failed"), "error");
     } finally {
       setSaving(false);
     }
@@ -124,25 +155,50 @@ export default function Playground() {
 
   const resetPlayground = () => {
     setSource(defaultTemplate);
+    setPreviewHtml(createPreviewDocument(defaultTemplate));
+    setPreviewStatus("Starter template restored");
     setSelectedId("");
     toast("Template reset.", "info");
   };
 
   const runPreview = () => {
     setRunning(true);
+    setPreviewHtml(previewDoc);
     setTimeout(() => {
       setPreviewHtml(previewDoc);
       setRunning(false);
+      setPreviewStatus("Preview refreshed just now");
       toast("Preview updated.", "success");
     }, 450);
   };
 
-  const sharePreview = async () => {
+  const copyCode = async () => {
     try {
-      await navigator.clipboard.writeText(window.location.href);
-      toast("Share link copied.", "success");
+      await navigator.clipboard.writeText(
+        `<!-- index.html -->\n${source.html}\n\n/* style.css */\n${source.css}\n\n// script.js\n${source.javascript}`,
+      );
+      toast("Playground code copied.", "success");
     } catch {
-      toast("Copy failed; please share the current page URL manually.", "error");
+      toast("Unable to copy code. Check your clipboard permissions.", "error");
+    }
+  };
+
+  const handleEditorKeyDown = (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+      event.preventDefault();
+      savePlayground();
+      return;
+    }
+    if (event.key === "Tab") {
+      event.preventDefault();
+      const input = event.currentTarget;
+      const start = input.selectionStart;
+      const end = input.selectionEnd;
+      setSource((previous) => ({
+        ...previous,
+        [activeTab]: `${previous[activeTab].slice(0, start)}  ${previous[activeTab].slice(end)}`,
+      }));
+      requestAnimationFrame(() => input.setSelectionRange(start + 2, start + 2));
     }
   };
 
@@ -153,13 +209,13 @@ export default function Playground() {
         <button className="btn btn-outline" onClick={resetPlayground} type="button">
           <RefreshCw size={15} /> Reset
         </button>
-        <button className="btn btn-outline" onClick={sharePreview} type="button">
-          <Share2 size={15} /> Share
+        <button className="btn btn-outline" onClick={copyCode} type="button">
+          <Copy size={15} /> Copy code
         </button>
         <button className="btn btn-primary" onClick={savePlayground} disabled={saving} type="button">
           <Save size={15} /> {saving ? "Saving..." : "Save"}
         </button>
-        <button className="btn btn-primary" onClick={runPreview} type="button">
+        <button className="btn btn-primary" onClick={runPreview} disabled={running} type="button">
           <Play size={15} /> {running ? "Building…" : "Run"}
         </button>
       </PageHeader>
@@ -167,10 +223,50 @@ export default function Playground() {
       {loading ? (
         <div className="card p-6 mt-6 text-sm text-(--muted)">Loading playgrounds…</div>
       ) : (
-        <section className="card mt-6 overflow-hidden">
-          <div className="flex gap-1 p-3 border-b border-(--border)">
+        <section className="card playground-workspace">
+          <div className="playground-workspace-header">
+            <label className="playground-field">
+              <span>Playground name</span>
+              <input
+                value={source.title}
+                onChange={(event) => setSource((previous) => ({ ...previous, title: event.target.value }))}
+                maxLength={120}
+                placeholder="Untitled playground"
+              />
+            </label>
+            <label className="playground-field">
+              <span>Saved playgrounds</span>
+              <select
+                value={selectedId}
+                onChange={(event) => {
+                  const nextId = event.target.value;
+                  setSelectedId(nextId);
+                  if (!nextId) {
+                    setSource(defaultTemplate);
+                    setPreviewHtml(createPreviewDocument(defaultTemplate));
+                    setPreviewStatus("Starter preview loaded");
+                  }
+                }}
+              >
+                <option value="">New playground</option>
+                {playgrounds.map((playground) => (
+                  <option key={playground._id} value={playground._id}>{playground.title}</option>
+                ))}
+              </select>
+            </label>
+            <label className="playground-field playground-description-field">
+              <span>Description</span>
+              <input
+                value={source.description}
+                onChange={(event) => setSource((previous) => ({ ...previous, description: event.target.value }))}
+                maxLength={500}
+                placeholder="What are you experimenting with?"
+              />
+            </label>
+          </div>
+          <div className="playground-code-tabs" role="tablist" aria-label="Playground files">
             {Object.keys({ html: 1, css: 1, javascript: 1 }).map((key) => (
-              <button key={key} className={`btn ${activeTab === key ? "btn-primary" : "btn-ghost"}`} onClick={() => setActiveTab(key)} type="button">
+              <button key={key} className={`playground-code-tab${activeTab === key ? " active" : ""}`} onClick={() => setActiveTab(key)} type="button" role="tab" aria-selected={activeTab === key}>
                 {key === "html" ? "index.html" : key === "css" ? "style.css" : "script.js"}
               </button>
             ))}
@@ -179,26 +275,25 @@ export default function Playground() {
           <div className="playground-grid">
             <textarea
               className="playground-editor"
+              aria-label={`Edit ${activeTab === "html" ? "HTML" : activeTab === "css" ? "CSS" : "JavaScript"} source`}
               value={source[activeTab] || ""}
               onChange={(event) => setSource((prev) => ({ ...prev, [activeTab]: event.target.value }))}
+              onKeyDown={handleEditorKeyDown}
+              spellCheck={false}
             />
 
             <div className="playground-preview">
-              <div className="browser-bar">
-                ● ● ● <span>Preview · Desktop</span>
-              </div>
+              <div className="browser-bar"><span className="browser-dots" aria-hidden="true"><i /><i /><i /></span><span>Preview</span></div>
               <iframe
-                title="playground-preview"
+                title={`Preview of ${source.title || "playground"}`}
+                className="playground-iframe"
                 sandbox="allow-scripts"
                 srcDoc={previewHtml}
-                style={{ width: "100%", height: "100%", border: 0, background: "#fff" }}
               />
             </div>
           </div>
 
-          <div className="terminal-panel">
-            Console <span className="muted">› Preview refreshed · sandboxed execution enabled</span>
-          </div>
+          <div className="playground-console" role="status"><span className="playground-console-indicator" />{previewStatus}. Run to apply your latest edits. Preview scripts run in a sandbox.</div>
         </section>
       )}
     </div>

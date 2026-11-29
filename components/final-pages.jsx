@@ -8,12 +8,15 @@ import {
   CheckCircle2,
   Copy,
   FileText,
+  FolderKanban,
   HelpCircle,
+  Loader2,
   Plus,
   Search,
   Send,
   Webhook,
   ArrowUp,
+  ArrowRight,
 } from "lucide-react";
 import {
   ConfirmDialog,
@@ -25,12 +28,14 @@ import {
 } from "@/components/dashboard-ui";
 import { Crumb, Drawer } from "@/components/workspace-primitives";
 import { api } from "@/lib/api";
+import { helpArticles } from "@/lib/mock/remaining-pages";
 export function WorkspacePage({ kind }) {
   const [rows, setRows] = useState([]),
     [q, setQ] = useState(""),
     [sel, setSel] = useState(null),
     [modal, setModal] = useState(false);
   if (kind === "Help") return <Help />;
+  if (kind === "Search") return <DashboardSearch />;
   const filtered = rows.filter((x) =>
     JSON.stringify(x).toLowerCase().includes(q.toLowerCase()),
   );
@@ -86,7 +91,7 @@ export function WorkspacePage({ kind }) {
           <StatCard label="Successful" value={String(2436).toLocaleString()} />
           <StatCard label="Success rate" value="98.1%" />
         </div>
-      )}}
+      )}
       <section className="card p-5 mt-6">
         <label className="dash-search mb-4">
           <Search size={16} />
@@ -209,76 +214,292 @@ export function WorkspacePage({ kind }) {
     </div>
   );
 }
+const dashboardSearchIcons = {
+  Projects: FolderKanban,
+  Tasks: Activity,
+  Files: FileText,
+  AI: BookOpen,
+};
+
+function DashboardSearch() {
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("All");
+  const [results, setResults] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const term = query.trim().slice(0, 100);
+  const safeTerm = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+  useEffect(() => {
+    if (term.length < 1) {
+      setResults([]);
+      setLoading(false);
+      setError("");
+      return undefined;
+    }
+
+    let active = true;
+    setLoading(true);
+    setError("");
+    const timer = setTimeout(async () => {
+      const responses = await Promise.allSettled([
+        api.projects.list({ search: safeTerm, limit: 8 }),
+        api.tasks.list({ search: safeTerm, limit: 8 }),
+        api.files.listWorkspace({ search: safeTerm, limit: 8 }),
+        api.ai.conversations(term),
+      ]);
+
+      if (!active) return;
+      const next = [];
+      const [projectsResponse, tasksResponse, filesResponse, conversationsResponse] = responses;
+
+      if (projectsResponse.status === "fulfilled") {
+        (projectsResponse.value?.data?.projects || []).forEach((project) => next.push({
+          id: `project-${project._id}`,
+          type: "Projects",
+          title: project.name,
+          description: project.description || "Workspace project",
+          href: `/dashboard/projects/${encodeURIComponent(project._id)}`,
+          date: project.updatedAt,
+        }));
+      }
+      if (tasksResponse.status === "fulfilled") {
+        (tasksResponse.value?.data?.tasks || []).forEach((task) => next.push({
+          id: `task-${task._id}`,
+          type: "Tasks",
+          title: task.title,
+          description: task.description || `Task in ${task.project?.name || "your workspace"}`,
+          href: "/dashboard/tasks",
+          date: task.updatedAt,
+        }));
+      }
+      if (filesResponse.status === "fulfilled") {
+        (filesResponse.value?.data?.files || []).forEach((file) => next.push({
+          id: `file-${file._id}`,
+          type: "Files",
+          title: file.name || file.originalName,
+          description: file.project?.name ? `File in ${file.project.name}` : "Workspace file",
+          href: file.project?._id
+            ? `/dashboard/projects/${encodeURIComponent(file.project.slug || file.project._id)}/files`
+            : "/dashboard/files",
+          date: file.updatedAt || file.createdAt,
+        }));
+      }
+      if (conversationsResponse.status === "fulfilled") {
+        (conversationsResponse.value?.data?.conversations || []).forEach((conversation) => next.push({
+          id: `conversation-${conversation._id}`,
+          type: "AI",
+          title: conversation.title || "AI conversation",
+          description: conversation.model || "AI conversation",
+          href: `/dashboard/ai/chat?conversation=${encodeURIComponent(conversation._id)}`,
+          date: conversation.updatedAt,
+        }));
+      }
+
+      const failures = responses.filter((response) => response.status === "rejected").length;
+      if (failures === responses.length) {
+        setError("Search is temporarily unavailable. Please try again.");
+        setResults([]);
+      } else {
+        setResults(next);
+      }
+      setLoading(false);
+    }, 300);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [term, safeTerm]);
+
+  const visibleResults = results.filter((result) => filter === "All" || result.type === filter);
+  const filters = ["All", "Projects", "Tasks", "Files", "AI"];
+
+  return (
+    <div className="dashboard-search-page">
+      <Crumb items={["Dashboard", "Search"]} />
+      <PageHeader title="Search" subtitle="Find projects, tasks, files, and AI conversations across your workspace." />
+      <div className="dashboard-search-input" role="search">
+        <Search size={20} />
+        <input
+          autoFocus
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search your workspace..."
+          maxLength={100}
+          aria-label="Search workspace"
+        />
+        {query && <button type="button" onClick={() => setQuery("")} aria-label="Clear search">Clear</button>}
+      </div>
+
+      {term.length < 1 ? (
+        <section className="dashboard-search-welcome card">
+          <div className="dashboard-search-welcome-icon"><Search size={22} /></div>
+          <h2>Search your workspace</h2>
+          <p>Search projects, tasks, files, and AI conversations across your workspace.</p>
+          <div className="dashboard-search-shortcuts">
+            <Link href="/dashboard/projects">Browse projects</Link>
+            <Link href="/dashboard/tasks">View tasks</Link>
+            <Link href="/dashboard/files">Browse files</Link>
+          </div>
+        </section>
+      ) : (
+        <>
+          <div className="dashboard-search-toolbar">
+            <div className="filter-bar" aria-label="Filter search results">
+              {filters.map((value) => (
+                <button
+                  className={`filter-chip${filter === value ? " active" : ""}`}
+                  key={value}
+                  onClick={() => setFilter(value)}
+                  type="button"
+                  aria-pressed={filter === value}
+                >
+                  {value}
+                </button>
+              ))}
+            </div>
+            {!loading && !error && <span className="muted">{visibleResults.length} results</span>}
+          </div>
+
+          {loading ? (
+            <div className="dashboard-search-loading" role="status">
+              <Loader2 size={22} className="spin" /> Searching your workspace...
+            </div>
+          ) : error ? (
+            <div className="dashboard-search-message card" role="alert">{error}</div>
+          ) : visibleResults.length ? (
+            <section className="dashboard-search-results" aria-label="Search results">
+              {visibleResults.map((result) => {
+                const Icon = dashboardSearchIcons[result.type] || Search;
+                return (
+                  <Link className="dashboard-search-result card" href={result.href} key={result.id}>
+                    <span className="dashboard-search-result-icon"><Icon size={18} /></span>
+                    <span className="dashboard-search-result-copy">
+                      <span className="dashboard-search-result-type">{result.type}</span>
+                      <strong>{result.title}</strong>
+                      <span className="muted">{result.description}</span>
+                    </span>
+                    {result.date && <time>{new Date(result.date).toLocaleDateString()}</time>}
+                    <ArrowRight size={16} />
+                  </Link>
+                );
+              })}
+            </section>
+          ) : (
+            <div className="dashboard-search-message card">
+              <Search size={20} />
+              <div><strong>No results for &quot;{term}&quot;</strong><p className="muted">Try a different phrase or search another category.</p></div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 function Help() {
   const [open, setOpen] = useState(null);
-  const articles = [
-    "How to connect GitHub",
-    "How to create your first project",
-    "Using AI Code Review",
-    "Deploying your application",
-    "Creating workflows",
-    "Managing API keys",
-  ];
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("All topics");
+  const categories = ["All topics", ...new Set(helpArticles.map((article) => article.category))];
+  const normalizedQuery = query.trim().toLowerCase();
+  const filteredArticles = helpArticles.filter((article) =>
+    (category === "All topics" || article.category === category) &&
+    `${article.title} ${article.category} ${article.description}`.toLowerCase().includes(normalizedQuery),
+  );
   return (
     <div>
       <Crumb items={["Dashboard", "Help Center"]} />
       <PageHeader
         title="Help Center"
-        subtitle="Find answers, guides, and resources for building with DevFlow AI."
-      />
-      <section className="card p-6 mt-6">
+        subtitle="Search practical guides and answers for your Devflow AI workspace."
+      >
+        <Link className="btn btn-outline" href="/contact">Contact support</Link>
+      </PageHeader>
+      <section className="card card-pad dashboard-help-search">
         <label className="dash-search w-full">
-          <Search />
-          <input placeholder="How can we help" />
+          <Search size={18} />
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search guides, topics, and keywords..."
+            aria-label="Search help articles"
+          />
+          {query && <button type="button" onClick={() => setQuery("")} aria-label="Clear search">x</button>}
         </label>
-        <div className="dash-grid-3 mt-5">
-          {[
-            "Getting Started",
-            "AI Tools",
-            "Projects",
-            "GitHub",
-            "Deployments",
-            "Workflows",
-            "Billing",
-            "API",
-            "Account",
-          ].map((x) => (
-            <article
-              className="rounded-xl border border-(--border) p-4"
-              key={x}
-            >
-              <BookOpen color="var(--primary)" />
-              <h3>{x}</h3>
-              <p className="muted text-sm">
-                Helpful developer guides · 12 articles
-              </p>
-            </article>
-          ))}
-        </div>
       </section>
-      <section className="card p-5 mt-6">
-        <h2>Popular articles</h2>
-        {articles.map((x, i) => (
+
+      <section className="dashboard-help-topics" aria-label="Filter help by topic">
+        {categories.map((topic) => (
           <button
-            className="w-full text-left p-3 border-b border-(--border) bg-transparent text-(--text)"
-            onClick={() => setOpen(i)}
-            key={x}
+            className={`dashboard-help-topic${category === topic ? " active" : ""}`}
+            key={topic}
+            onClick={() => setCategory(topic)}
             type="button"
+            aria-pressed={category === topic}
           >
-            {x}
+            {topic}
           </button>
         ))}
       </section>
+
+      <section className="dashboard-help-results">
+        <div className="dashboard-help-results-heading">
+          <div>
+            <h2>{normalizedQuery || category !== "All topics" ? "Search results" : "Browse all guides"}</h2>
+            <p className="muted">{filteredArticles.length} {filteredArticles.length === 1 ? "guide" : "guides"}</p>
+          </div>
+          {(normalizedQuery || category !== "All topics") && (
+            <button className="btn btn-ghost" onClick={() => { setQuery(""); setCategory("All topics"); }} type="button">
+              Clear filters
+            </button>
+          )}
+        </div>
+        {filteredArticles.length ? (
+          <div className="dashboard-help-article-grid">
+            {filteredArticles.map((article) => (
+              <article className="dashboard-help-article card" key={article.id}>
+                <div className="dashboard-help-article-icon"><BookOpen size={18} /></div>
+                <span className="badge">{article.category}</span>
+                <h3>{article.title}</h3>
+                <p>{article.description}</p>
+                <div className="dashboard-help-article-footer">
+                  <span>{article.updated}</span>
+                  <button type="button" onClick={() => setOpen(article)}>Read guide <span aria-hidden="true">&gt;</span></button>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <div className="card dashboard-help-empty">
+            <EmptyState icon={Search} title="No guides found" description="Try another search or choose a different topic." />
+          </div>
+        )}
+      </section>
       <Drawer
-        open={open !== null}
-        title={articles[open] || "Article"}
+        open={!!open}
+        title={open?.title || "Help article"}
         onClose={() => setOpen(null)}
       >
-        <p className="muted">Updated today · 4 min read</p>
-        <p>
-          This guide explains the recommended setup, safe defaults, and next
-          steps for your DevFlow AI workspace.
-        </p>
+        {open && (
+          <div className="dashboard-help-article-detail">
+            <div className="dashboard-help-article-meta">
+              <span className="badge">{open.category}</span>
+              <span>{open.updated}</span>
+              <span>4 min read</span>
+            </div>
+            <p className="dashboard-help-article-intro">{open.description}</p>
+            <div className="dashboard-help-support">
+              <HelpCircle size={19} aria-hidden="true" />
+              <div>
+                <strong>Need more help?</strong>
+                <p>Contact support and tell us where you got stuck. We will help you find the right next step.</p>
+              </div>
+              <Link href="/contact">Contact support</Link>
+            </div>
+          </div>
+        )}
       </Drawer>
     </div>
   );

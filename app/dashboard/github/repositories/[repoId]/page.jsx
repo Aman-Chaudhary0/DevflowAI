@@ -292,7 +292,7 @@ export default function RepositoryDetailsPage() {
       {activeTab === "Contributors" && (
         <div style={{ display: "grid", gap: 12 }}>
           {contributors.map((c, i) => (
-            <div key={c.name} className="stat-card" style={{ gap: 10, flexDirection: "row", alignItems: "center" }}>
+            <div key={`${c.id ?? c.login ?? "contributor"}-${i}`} className="stat-card" style={{ gap: 10, flexDirection: "row", alignItems: "center" }}>
               <span style={{ fontSize: 18, fontWeight: 800, color: i === 0 ? "var(--warning)" : i === 1 ? "var(--muted)" : i === 2 ? "#cd7f32" : "var(--soft)", width: 28, textAlign: "center" }}>{i + 1}</span>
               <Avatar name={c.login} size={40} color="#3b82f6" />
               <div style={{ flex: 1 }}>

@@ -1,176 +1,156 @@
 "use client";
 
+import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { useState } from "react";
-import { AlertTriangle, Eye, EyeOff, Key, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { AlertTriangle, LoaderCircle } from "lucide-react";
 import { ConfirmDialog, EmptyState, PageHeader, toast } from "@/components/dashboard-ui";
 import { Crumb } from "@/components/workspace-primitives";
-import { getProjectByKey } from "@/lib/dashboard-data";
+import { api } from "@/lib/api";
 
-const tabs = ["General", "Git", "Integrations", "Members", "Notifications", "Security", "Danger Zone"];
-
-const integrations = [
-  { name: "GitHub", desc: "Sync repositories and pull requests", connected: true, color: "#333" },
-  { name: "Slack", desc: "Get notifications in your Slack workspace", connected: false, color: "#4a154b" },
-  { name: "Discord", desc: "Send activity updates to Discord", connected: false, color: "#5865f2" },
-  { name: "OpenAI", desc: "Power AI features with your own API key", connected: true, color: "#10a37f" },
-  { name: "ImageKit", desc: "Store and serve project assets", connected: true, color: "#f59e0b" }
+const tabs = ["General", "Git", "Notifications", "Danger Zone"];
+const notificationOptions = [
+  ["email", "Email notifications", "Receive project updates by email"],
+  ["deployments", "Deployment alerts", "Know when deployments succeed or fail"],
+  ["reviews", "Pull request reviews", "Get notified when a review is requested"],
+  ["tasks", "Task assignments", "Get notified when you are assigned a task"]
 ];
+
+function unwrapProject(response) {
+  return response?.data?.project || response?.project || null;
+}
 
 export default function ProjectSettingsPage() {
   const { projectId } = useParams();
   const router = useRouter();
-  const project = getProjectByKey(projectId);
+  const [project, setProject] = useState(null);
   const [tab, setTab] = useState("General");
   const [deleteDialog, setDeleteDialog] = useState(false);
   const [archiveDialog, setArchiveDialog] = useState(false);
-  const [showKey, setShowKey] = useState(false);
-  const [name, setName] = useState(project?.name || "");
-  const [description, setDescription] = useState(project?.description || "");
+  const [saving, setSaving] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [visibility, setVisibility] = useState("private");
+  const [repository, setRepository] = useState({ provider: "none", name: "", url: "", defaultBranch: "main" });
+  const [notifications, setNotifications] = useState({});
 
-  if (!project) {
-    return <EmptyState icon={AlertTriangle} title="Project not found" description="Open another project to manage settings." action="Back to projects" onAction={() => router.push("/dashboard/projects")} />;
+  const loadProject = useCallback(async () => {
+    if (!projectId) return;
+    setLoading(true);
+    setError("");
+    try {
+      const nextProject = unwrapProject(await api.projects.get(projectId));
+      if (!nextProject) throw new Error("This project could not be found or you do not have access to it.");
+      setProject(nextProject);
+      setName(nextProject.name || "");
+      setDescription(nextProject.description || "");
+      setVisibility(nextProject.visibility || "private");
+      setRepository({ provider: "none", name: "", url: "", defaultBranch: "main", ...(nextProject.repository || {}) });
+      setNotifications(nextProject.settings?.notifications || {});
+    } catch (err) {
+      setProject(null);
+      setError(err?.message || "Unable to load project settings.");
+    } finally {
+      setLoading(false);
+    }
+  }, [projectId]);
+
+  useEffect(() => { loadProject(); }, [loadProject]);
+
+  async function saveSettings(payload, message) {
+    setSaving(true);
+    try {
+      const response = await api.projects.update(projectId, payload);
+      const updatedProject = unwrapProject(response);
+      if (updatedProject) setProject(updatedProject);
+      toast(message, "success");
+    } catch (err) {
+      toast(err?.message || "Could not save project settings.", "error");
+    } finally {
+      setSaving(false);
+    }
   }
 
-  return (
-    <>
-      <Crumb items={[{ label: "Dashboard", href: "/dashboard" }, { label: "Projects", href: "/dashboard/projects" }, { label: project.name, href: `/dashboard/projects/${projectId}` }, { label: "Settings" }]} />
-      <PageHeader title="Settings" subtitle={project.name} />
+  async function archiveProject() {
+    setSaving(true);
+    try {
+      await api.projects.archive(projectId);
+      toast("Project archived", "success");
+      setArchiveDialog(false);
+      router.push("/dashboard/projects");
+    } catch (err) {
+      toast(err?.message || "Could not archive this project.", "error");
+    } finally {
+      setSaving(false);
+    }
+  }
 
-      <div className="tab-bar" style={{ overflowX: "auto" }}>
-        {tabs.map((t) => (
-          <button key={t} className={`tab-item ${tab === t ? "active" : ""}`} onClick={() => setTab(t)} type="button"
-            style={{ color: t === "Danger Zone" && tab !== t ? "var(--danger)" : undefined }}>
-            {t}
-          </button>
-        ))}
+  async function deleteProject() {
+    setSaving(true);
+    try {
+      await api.projects.delete(projectId);
+      toast("Project deleted", "success");
+      setDeleteDialog(false);
+      router.push("/dashboard/projects");
+    } catch (err) {
+      toast(err?.message || "Could not delete this project.", "error");
+      setSaving(false);
+    }
+  }
+
+  if (loading) {
+    return <>
+      <PageHeader title="Project Settings" subtitle="Loading project settings…" />
+      <div className="stat-card project-settings-loading"><LoaderCircle size={18} className="project-settings-spinner" /> Loading settings</div>
+    </>;
+  }
+
+  if (!project) {
+    return <EmptyState icon={AlertTriangle} title="Project unavailable" description={error || "This project could not be loaded."} action="Back to projects" onAction={() => router.push("/dashboard/projects")} />;
+  }
+
+  return <>
+    <Crumb items={[{ label: "Dashboard", href: "/dashboard" }, { label: "Projects", href: "/dashboard/projects" }, { label: project.name, href: `/dashboard/projects/${projectId}` }, { label: "Settings" }]} />
+    <PageHeader title="Project Settings" subtitle={`Manage ${project.name}`} />
+
+    <div className="tab-bar project-settings-tabs" role="tablist" aria-label="Project settings">
+      {tabs.map((item) => <button key={item} role="tab" aria-selected={tab === item} className={`tab-item ${tab === item ? "active" : ""}`} onClick={() => setTab(item)} type="button">{item}</button>)}
+    </div>
+
+    {tab === "General" && <form className="stat-card project-settings-card" onSubmit={(event) => { event.preventDefault(); saveSettings({ name: name.trim(), description: description.trim(), visibility }, "Project settings saved"); }}>
+      <div className="project-settings-heading"><h2>General settings</h2><p className="muted">Update your project details and who can access it.</p></div>
+      <div className="dash-grid-2 project-settings-grid">
+        <label className="form-field"><span>Project name</span><input className="input" value={name} onChange={(event) => setName(event.target.value)} minLength={2} maxLength={120} required /></label>
+        <label className="form-field"><span>Project slug</span><input className="input" value={project.slug || ""} readOnly /></label>
       </div>
+      <label className="form-field"><span>Description</span><textarea className="textarea" value={description} onChange={(event) => setDescription(event.target.value)} maxLength={2000} rows={4} placeholder="What is this project for?" /></label>
+      <label className="form-field"><span>Visibility</span><select className="input" value={visibility} onChange={(event) => setVisibility(event.target.value)}>{["private", "internal", "public"].map((value) => <option key={value} value={value}>{value[0].toUpperCase() + value.slice(1)}</option>)}</select><small className="muted">Controls who can discover and access this project.</small></label>
+      <div className="project-settings-actions"><button className="btn btn-primary" disabled={saving} type="submit">{saving ? "Saving…" : "Save changes"}</button></div>
+    </form>}
 
-      <div className="stat-card" style={{ gap: 24 }}>
-        {tab === "General" && (
-          <>
-            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>General Settings</h3>
-            <div className="dash-grid-2">
-              <label className="form-field">
-                <span style={{ fontSize: 13, fontWeight: 600 }}>Project Name</span>
-                <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
-              </label>
-              <label className="form-field">
-                <span style={{ fontSize: 13, fontWeight: 600 }}>Slug</span>
-                <input className="input" value={project.slug} readOnly style={{ opacity: 0.6 }} />
-              </label>
-            </div>
-            <label className="form-field">
-              <span style={{ fontSize: 13, fontWeight: 600 }}>Description</span>
-              <textarea className="textarea" value={description} onChange={(e) => setDescription(e.target.value)} style={{ minHeight: 80 }} />
-            </label>
-            <label className="form-field">
-              <span style={{ fontSize: 13, fontWeight: 600 }}>Visibility</span>
-              <select className="input" defaultValue={project.visibility}>
-                {["private", "team", "public"].map((v) => <option key={v}>{v}</option>)}
-              </select>
-            </label>
-            <button className="btn btn-primary" onClick={() => toast("Settings saved", "success")} style={{ alignSelf: "flex-start", minHeight: 38, fontSize: 13 }} type="button">Save Changes</button>
-          </>
-        )}
+    {tab === "Git" && <form className="stat-card project-settings-card" onSubmit={(event) => { event.preventDefault(); saveSettings({ repository: { ...repository, name: repository.name.trim(), url: repository.url.trim(), defaultBranch: repository.defaultBranch.trim() || "main" } }, "Git settings saved"); }}>
+      <div className="project-settings-heading"><h2>Git configuration</h2><p className="muted">Set the repository details used by this project.</p></div>
+      <label className="form-field"><span>Provider</span><select className="input" value={repository.provider} onChange={(event) => setRepository((current) => ({ ...current, provider: event.target.value }))}>{[["none", "Not connected"], ["github", "GitHub"], ["gitlab", "GitLab"], ["bitbucket", "Bitbucket"]].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+      <label className="form-field"><span>Repository name</span><input className="input" value={repository.name} onChange={(event) => setRepository((current) => ({ ...current, name: event.target.value }))} maxLength={120} placeholder="owner/repository" /></label>
+      <label className="form-field"><span>Repository URL</span><input className="input" type="url" value={repository.url} onChange={(event) => setRepository((current) => ({ ...current, url: event.target.value }))} maxLength={500} placeholder="https://github.com/owner/repository" /></label>
+      <label className="form-field"><span>Default branch</span><input className="input" value={repository.defaultBranch} onChange={(event) => setRepository((current) => ({ ...current, defaultBranch: event.target.value }))} maxLength={80} required /></label>
+      <div className="project-settings-actions"><button className="btn btn-primary" disabled={saving} type="submit">{saving ? "Saving…" : "Save Git settings"}</button></div>
+    </form>}
 
-        {tab === "Git" && (
-          <>
-            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Git Configuration</h3>
-            {[["Repository URL", "https://github.com/aman/devflow-ai"], ["Default Branch", "main"], ["Webhook URL", "https://devflow.ai/webhooks/p1"]].map(([label, val]) => (
-              <label key={label} className="form-field">
-                <span style={{ fontSize: 13, fontWeight: 600 }}>{label}</span>
-                <input className="input" defaultValue={val} />
-              </label>
-            ))}
-            <button className="btn btn-primary" onClick={() => toast("Git settings saved", "success")} style={{ alignSelf: "flex-start", minHeight: 38, fontSize: 13 }} type="button">Save</button>
-          </>
-        )}
+    {tab === "Notifications" && <form className="stat-card project-settings-card" onSubmit={(event) => { event.preventDefault(); saveSettings({ settings: { notifications } }, "Notification preferences saved"); }}>
+      <div className="project-settings-heading"><h2>Notification preferences</h2><p className="muted">Choose which project updates you want to receive.</p></div>
+      <div className="project-settings-notifications">{notificationOptions.map(([key, label, detail]) => <label className="project-settings-toggle" key={key}><span><strong>{label}</strong><small className="muted">{detail}</small></span><input type="checkbox" checked={notifications[key] ?? true} onChange={(event) => setNotifications((current) => ({ ...current, [key]: event.target.checked }))} /></label>)}</div>
+      <div className="project-settings-actions"><button className="btn btn-primary" disabled={saving} type="submit">{saving ? "Saving…" : "Save preferences"}</button></div>
+    </form>}
 
-        {tab === "Integrations" && (
-          <>
-            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Integrations</h3>
-            {integrations.map((intg) => (
-              <div key={intg.name} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 0", borderBottom: "1px solid color-mix(in srgb, var(--border) 50%, transparent)" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-                  <div style={{ width: 40, height: 40, borderRadius: 12, background: `color-mix(in srgb, ${intg.color} 20%, transparent)`, display: "grid", placeItems: "center", fontWeight: 800, fontSize: 14, color: intg.color }}>{intg.name.charAt(0)}</div>
-                  <div>
-                    <p style={{ margin: "0 0 2px", fontWeight: 600, fontSize: 14 }}>{intg.name}</p>
-                    <p className="muted" style={{ margin: 0, fontSize: 12 }}>{intg.desc}</p>
-                  </div>
-                </div>
-                <button
-                  className={`btn ${intg.connected ? "btn-outline" : "btn-primary"}`}
-                  onClick={() => toast(intg.connected ? `${intg.name} disconnected` : `${intg.name} connected`, "success")}
-                  style={{ minHeight: 34, fontSize: 12 }}
-                  type="button"
-                >
-                  {intg.connected ? "Disconnect" : "Connect"}
-                </button>
-              </div>
-            ))}
-          </>
-        )}
+    {tab === "Danger Zone" && <section className="stat-card project-settings-card project-settings-danger">
+      <div className="project-settings-heading"><h2>Danger zone</h2><p className="muted">These actions change the project’s availability or permanently remove it.</p></div>
+      <div className="project-settings-danger-row"><div><strong>Archive project</strong><p className="muted">Hide this project from active views. You can restore it later.</p></div><button className="btn btn-outline" disabled={saving} onClick={() => setArchiveDialog(true)} type="button">Archive project</button></div>
+      <div className="project-settings-danger-row"><div><strong>Delete project</strong><p className="muted">Permanently delete this project and its data. This cannot be undone.</p></div><button className="btn btn-outline project-settings-delete" disabled={saving} onClick={() => setDeleteDialog(true)} type="button">Delete project</button></div>
+    </section>}
 
-        {tab === "Notifications" && (
-          <>
-            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Notification Preferences</h3>
-            {[["Email notifications", "Receive updates via email"], ["Push notifications", "Browser push alerts"], ["Deployment alerts", "Notify on deploy success/failure"], ["PR reviews", "Notify when review requested"], ["Task assignments", "Notify when assigned a task"]].map(([label, desc]) => (
-              <div key={label} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 0", borderBottom: "1px solid color-mix(in srgb, var(--border) 40%, transparent)" }}>
-                <div>
-                  <p style={{ margin: "0 0 2px", fontWeight: 600, fontSize: 14 }}>{label}</p>
-                  <p className="muted" style={{ margin: 0, fontSize: 12 }}>{desc}</p>
-                </div>
-                <label style={{ position: "relative", display: "inline-block", width: 44, height: 24, cursor: "pointer" }}>
-                  <input type="checkbox" defaultChecked style={{ opacity: 0, width: 0, height: 0 }} />
-                  <span style={{ position: "absolute", inset: 0, background: "var(--primary)", borderRadius: 999, transition: "0.2s" }} />
-                </label>
-              </div>
-            ))}
-          </>
-        )}
-
-        {tab === "Security" && (
-          <>
-            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>API Keys & Security</h3>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 16px", border: "1px solid var(--border)", borderRadius: 12 }}>
-              <div>
-                <p style={{ margin: "0 0 2px", fontWeight: 600, fontSize: 14 }}>Project API Key</p>
-                <code style={{ fontSize: 12, color: "var(--muted)", fontFamily: "JetBrains Mono, monospace" }}>
-                  {showKey ? "sk-devflow-p1-abc123xyz789" : "sk-devflow-p1-••••••••••••"}
-                </code>
-              </div>
-              <div style={{ display: "flex", gap: 8 }}>
-                <button className="icon-btn" onClick={() => setShowKey((s) => !s)} style={{ width: 34, height: 34, border: "none", background: "transparent" }} type="button">{showKey ? <EyeOff size={15} /> : <Eye size={15} />}</button>
-                <button className="icon-btn" onClick={() => toast("Key regenerated", "success")} style={{ width: 34, height: 34, border: "none", background: "transparent" }} type="button"><RefreshCw size={15} /></button>
-              </div>
-            </div>
-            <button className="btn btn-outline" onClick={() => toast("New key created", "success")} style={{ alignSelf: "flex-start", minHeight: 38, fontSize: 13 }} type="button"><Plus size={15} /> Create New Key</button>
-          </>
-        )}
-
-        {tab === "Danger Zone" && (
-          <>
-            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "var(--danger)" }}>Danger Zone</h3>
-            {[
-              { label: "Archive Project", desc: "Disable the project and hide it from active views.", action: "Archive", onAction: () => setArchiveDialog(true) },
-              { label: "Transfer Ownership", desc: "Transfer this project to another team member.", action: "Transfer", onAction: () => toast("Transfer initiated", "info") },
-              { label: "Delete Project", desc: "Permanently delete this project and all its data.", action: "Delete", danger: true, onAction: () => setDeleteDialog(true) }
-            ].map(({ label, desc, action, danger, onAction }) => (
-              <div key={label} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px", border: `1px solid ${danger ? "color-mix(in srgb, var(--danger) 30%, var(--border))" : "var(--border)"}`, borderRadius: 14 }}>
-                <div>
-                  <p style={{ margin: "0 0 4px", fontWeight: 700, fontSize: 14 }}>{label}</p>
-                  <p className="muted" style={{ margin: 0, fontSize: 13 }}>{desc}</p>
-                </div>
-                <button className="btn btn-outline" onClick={onAction} style={{ minHeight: 36, fontSize: 13, color: danger ? "var(--danger)" : undefined, borderColor: danger ? "var(--danger)" : undefined, flexShrink: 0 }} type="button">{action}</button>
-              </div>
-            ))}
-          </>
-        )}
-      </div>
-
-      <ConfirmDialog open={deleteDialog} title="Delete Project" description="This will permanently delete the project and all its data. This cannot be undone." confirmLabel="Delete Project" danger onConfirm={() => { toast("Project deleted", "success"); setDeleteDialog(false); router.push("/dashboard/projects"); }} onCancel={() => setDeleteDialog(false)} />
-      <ConfirmDialog open={archiveDialog} title="Archive Project" description="The project will be archived and hidden from active views." confirmLabel="Archive" onConfirm={() => { toast("Project archived", "success"); setArchiveDialog(false); }} onCancel={() => setArchiveDialog(false)} />
-    </>
-  );
+    <ConfirmDialog open={deleteDialog} title="Delete project?" description="This permanently deletes the project and its data. This action cannot be undone." confirmLabel={saving ? "Deleting…" : "Delete project"} danger onConfirm={deleteProject} onCancel={() => !saving && setDeleteDialog(false)} />
+    <ConfirmDialog open={archiveDialog} title="Archive project?" description="The project will be hidden from active views. You can restore it later." confirmLabel={saving ? "Archiving…" : "Archive project"} onConfirm={archiveProject} onCancel={() => !saving && setArchiveDialog(false)} />
+  </>;
 }

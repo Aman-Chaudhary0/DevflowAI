@@ -349,6 +349,7 @@ export function Integrations() {
   const [catalog, setCatalog] = useState([]);
   const [connected, setConnected] = useState({});
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All");
   const [open, setOpen] = useState(null);
@@ -362,6 +363,7 @@ export function Integrations() {
   async function loadIntegrations() {
     try {
       setLoading(true);
+      setLoadError("");
       const catalogRes = await api.integrations.catalog();
       setCatalog(catalogRes.data || []);
       
@@ -372,6 +374,7 @@ export function Integrations() {
       });
       setConnected(connectedMap);
     } catch (error) {
+      setLoadError(error.message || "Failed to load integrations.");
       toast(error.message || "Failed to load integrations", "error");
     } finally {
       setLoading(false);
@@ -439,8 +442,18 @@ export function Integrations() {
       </PageHeader>
 
       {loading ? (
-        <div style={{ textAlign: "center", padding: "40px" }}>
-          <Loader2 size={32} className="spin" style={{ margin: "0 auto" }} />
+        <div className="integration-loading" role="status">
+          <Loader2 size={28} className="spin" />
+          <span>Loading integrations...</span>
+        </div>
+      ) : loadError ? (
+        <div className="integration-load-error card card-pad">
+          <div className="integration-load-error-icon"><Plug size={19} /></div>
+          <div>
+            <strong>Integrations are unavailable</strong>
+            <p className="muted">{loadError}</p>
+          </div>
+          <button className="btn btn-outline" onClick={loadIntegrations} type="button">Try again</button>
         </div>
       ) : (
         <>
@@ -468,31 +481,33 @@ export function Integrations() {
             onChange={setCategory}
           />
 
+          <div className="integration-results-summary">
+            <span>{filtered.length} {filtered.length === 1 ? "integration" : "integrations"}</span>
+            <span>{connectedList.length} connected</span>
+          </div>
+
           <section className="integration-grid">
             {filtered.map(item => {
               const Icon = integrationIcons[item.name] || Plug;
               const isConnected = !!connected[item.provider];
               return (
                 <article className="card card-pad integration-card" key={item.provider}>
-                  <div className="integration-icon">
-                    <Icon size={21} />
+                  <div className="integration-card-top">
+                    <div className="integration-icon"><Icon size={21} /></div>
+                    <span className={`integration-status ${isConnected ? "connected" : "available"}`}>
+                      <span aria-hidden="true" />{isConnected ? "Connected" : "Available"}
+                    </span>
                   </div>
-                  <div className="flex justify-between gap-2">
-                    <div>
-                      <span className="badge">{item.category}</span>
-                      <h2 className="tool-title mt-3">{item.name}</h2>
-                    </div>
-                    <StatusBadge
-                      status={isConnected ? "success" : "active"}
-                    />
-                  </div>
-                  <p className="muted text-sm">{item.description}</p>
+                  <span className="badge integration-category">{item.category}</span>
+                  <h2 className="tool-title integration-name">{item.name}</h2>
+                  <p className="muted text-sm integration-description">{item.description}</p>
                   <button
-                    className="btn btn-outline mt-auto"
+                    className={`btn ${isConnected ? "btn-outline" : "btn-primary"} integration-action`}
                     onClick={() => setOpen(item)}
                     type="button"
                   >
-                    {isConnected ? "Manage" : "Connect"}
+                    {isConnected ? "Manage connection" : "Connect"}
+                    <ArrowRight size={15} />
                   </button>
                 </article>
               );
@@ -772,16 +787,20 @@ export function HelpCenter() {
         onClose={() => setArticle(null)}
       >
         {article && (
-          <>
-            <p className="muted">
+          <div className="help-article-content">
+            <div className="help-article-meta">
+              <BookOpen size={14} aria-hidden="true" />
               {article.category} · {article.updated} · 4 min read
-            </p>
-            <p>{article.description}</p>
-            <p>
+            </div>
+            <p className="help-article-intro">{article.description}</p>
+            <section className="help-article-section" aria-label="Guide overview">
+              <h3>In this guide</h3>
+              <p>
               This simulated guide shows the recommended setup, safe defaults,
               and the next steps for your Devflow AI workspace.
-            </p>
-          </>
+              </p>
+            </section>
+          </div>
         )}
       </Drawer>
 
@@ -792,7 +811,7 @@ export function HelpCenter() {
 
 // ─── Feedback Page ────────────────────────────────────────────────────────────
 
-export function FeedbackPage() {
+export function FeedbackPage({ dashboard = false }) {
   const [type, setType] = useState("Feature Request");
   const [rating, setRating] = useState(null);
   const [submitted, setSubmitted] = useState(false);
@@ -862,9 +881,14 @@ export function FeedbackPage() {
     }
   };
 
+  const PageRoot = dashboard ? "div" : "main";
+  const pageClassName = dashboard
+    ? "feedback-page dashboard-feedback-page"
+    : "container section feedback-page";
+
   if (submitted) {
     return (
-      <main className="container section">
+      <PageRoot className={pageClassName}>
         <div className="feedback-success">
           <CheckCircle2 size={46} />
           <h1 className="h2">Thanks for helping us improve Devflow AI</h1>
@@ -887,12 +911,12 @@ export function FeedbackPage() {
             Back to Dashboard
           </Link>
         </div>
-      </main>
+      </PageRoot>
     );
   }
 
   return (
-    <main className="container section feedback-page">
+    <PageRoot className={pageClassName}>
       <header>
         <span className="eyebrow">Product feedback</span>
         <h1 className="h2">Help us improve Devflow AI</h1>
@@ -1017,8 +1041,8 @@ export function FeedbackPage() {
         </aside>
       </div>
 
-      <ToastContainer />
-    </main>
+      {!dashboard && <ToastContainer />}
+    </PageRoot>
   );
 }
 

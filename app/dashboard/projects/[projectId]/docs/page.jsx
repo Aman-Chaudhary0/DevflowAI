@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import {
   Bold,
@@ -11,13 +11,10 @@ import {
   Link as LinkIcon,
   List,
   ListOrdered,
-  MoreVertical,
   Plus,
   Search,
   Table,
   Trash2,
-  Undo,
-  Upload,
   Wand2
 } from "lucide-react";
 import { ConfirmDialog, EmptyState, PageHeader, toast } from "@/components/dashboard-ui";
@@ -48,12 +45,15 @@ export default function ProjectDocsPage() {
   const [documents, setDocuments] = useState([]);
   const [activeDocId, setActiveDocId] = useState(null);
   const [search, setSearch] = useState("");
-  const [menuOpen, setMenuOpen] = useState(null);
   const [deleteDialog, setDeleteDialog] = useState(null);
   const [content, setContent] = useState("");
+  const [title, setTitle] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [aiProcessing, setAiProcessing] = useState(false);
   const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const editorRef = useRef(null);
 
   useEffect(() => {
     if (!projectId) return;
@@ -63,22 +63,33 @@ export default function ProjectDocsPage() {
       try {
         setLoading(true);
         setError("");
-        const [projectResponse, docsResponse] = await Promise.all([
+        const [projectResult, docsResult] = await Promise.allSettled([
           api.projects.get(projectId),
           api.files.docs.list(projectId, { page: 1, limit: 50 })
         ]);
+        if (projectResult.status === "rejected") throw projectResult.reason;
+        const projectResponse = projectResult.value;
         const nextProject = projectResponse?.data?.project || projectResponse?.project || null;
+        if (!nextProject) throw new Error("Project not found or you do not have access to it.");
+        const docsResponse = docsResult.status === "fulfilled" ? docsResult.value : null;
         const nextDocs = docsResponse?.data?.documents || docsResponse?.documents || [];
+        if (!Array.isArray(nextDocs)) throw new Error("The project documents response was invalid.");
         if (!ignore) {
           setProject(nextProject);
           setDocuments(nextDocs);
           if (nextDocs.length) {
             setActiveDocId(nextDocs[0]._id);
             setContent(nextDocs[0].content || "");
+            setTitle(nextDocs[0].title || "Untitled document");
+          } else {
+            setActiveDocId(null);
+            setContent("");
+            setTitle("");
           }
+          if (docsResult.status === "rejected") setError(docsResult.reason?.message || "Project loaded, but its documents could not be fetched.");
         }
       } catch (err) {
-        if (!ignore) setError(err.message || "Unable to load project documentation");
+        if (!ignore) setError(typeof err?.message === "string" ? err.message : "Unable to load project documentation");
       } finally {
         if (!ignore) setLoading(false);
       }
@@ -86,7 +97,7 @@ export default function ProjectDocsPage() {
 
     load();
     return () => { ignore = true; };
-  }, [projectId]);
+  }, [projectId, attempt]);
 
   const filteredDocs = useMemo(() => documents.filter((doc) => {
     return !search || (doc.title || "").toLowerCase().includes(search.toLowerCase());
@@ -97,11 +108,12 @@ export default function ProjectDocsPage() {
   useEffect(() => {
     if (currentDoc) {
       setContent(currentDoc.content || "");
+      setTitle(currentDoc.title || "Untitled document");
     }
   }, [currentDoc]);
 
   if (!project && !loading) {
-    return <EmptyState icon={FileText} title="Project not found" description="This project cannot be opened right now." action="Back to projects" onAction={() => window.location.assign("/dashboard/projects")} />;
+    return <EmptyState icon={FileText} title="Unable to open project documentation" description={error || "This project cannot be opened right now."} action="Retry" onAction={() => setAttempt((value) => value + 1)} />;
   }
 
   async function handleSave() {
@@ -112,12 +124,12 @@ export default function ProjectDocsPage() {
 
     try {
       setSaving(true);
-      await api.files.docs.update(projectId, currentDoc._id, { content, title: currentDoc.title, slug: currentDoc.slug, visibility: currentDoc.visibility || "workspace" });
-      const updated = documents.map((doc) => doc._id === currentDoc._id ? { ...doc, content } : doc);
+      await api.files.docs.update(projectId, currentDoc._id, { content, title: title.trim() || currentDoc.title, slug: currentDoc.slug, visibility: currentDoc.visibility || "workspace" });
+      const updated = documents.map((doc) => doc._id === currentDoc._id ? { ...doc, content, title: title.trim() || currentDoc.title } : doc);
       setDocuments(updated);
       toast("Saved", "success");
     } catch (err) {
-      toast(err.message || "Unable to save document", "error");
+      toast(typeof err?.message === "string" ? err.message : "Unable to save document", "error");
     } finally {
       setSaving(false);
     }
@@ -125,18 +137,19 @@ export default function ProjectDocsPage() {
 
   async function handleNewDoc() {
     try {
-      const title = `New Document ${documents.length + 1}`;
-      const payload = { title, slug: title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""), content: "# New Document\n\nStart writing here.", contentFormat: "markdown", visibility: "workspace" };
+      const nextTitle = `New Document ${documents.length + 1}`;
+      const payload = { title: nextTitle, slug: `${nextTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")}-${Date.now().toString(36)}`, content: "# New Document\n\nStart writing here.", contentFormat: "markdown", visibility: "workspace" };
       const response = await api.files.docs.create(projectId, payload);
       const created = response?.data?.document || response?.document;
       if (created) {
         setDocuments((current) => [created, ...current]);
         setActiveDocId(created._id);
         setContent(created.content || "");
+        setTitle(created.title || nextTitle);
       }
       toast("New doc created", "success");
     } catch (err) {
-      toast(err.message || "Unable to create document", "error");
+      toast(typeof err?.message === "string" ? err.message : "Unable to create document", "error");
     }
   }
 
@@ -149,39 +162,90 @@ export default function ProjectDocsPage() {
       if (nextDocuments.length) {
         setActiveDocId(nextDocuments[0]._id);
         setContent(nextDocuments[0].content || "");
+        setTitle(nextDocuments[0].title || "Untitled document");
       } else {
         setActiveDocId(null);
         setContent("");
+        setTitle("");
       }
       toast("Document deleted", "success");
       setDeleteDialog(null);
     } catch (err) {
-      toast(err.message || "Unable to delete document", "error");
+      toast(typeof err?.message === "string" ? err.message : "Unable to delete document", "error");
     }
   }
 
-  function handleAIAction(action) {
-    setMenuOpen(null);
-    toast(`${action} started...`, "info");
+  async function handleAIAction(action) {
+    if (!content.trim()) return toast("Add some document content first.", "warning");
+    const instructions = {
+      "Improve Writing": "Improve clarity and style while preserving meaning and markdown structure.",
+      "Generate API Docs": "Rewrite the content as concise, accurate API documentation. Do not invent endpoints or behavior.",
+      Summarize: "Summarize the document clearly in markdown, retaining key details.",
+      "Fix Grammar": "Correct grammar and spelling while preserving wording, meaning, and markdown structure as much as possible."
+    };
+    try {
+      setAiProcessing(true);
+      const response = await api.ai.tools.documentation({
+        prompt: `${instructions[action] || action}\n\nProject: ${project?.name || projectId}\nDocument title: ${title || currentDoc?.title || "Untitled document"}\n\nDocument content:\n${content}`,
+        documentationType: action.toLowerCase().replaceAll(" ", "-"),
+        projectName: project?.name || ""
+      });
+      const result = response?.data?.result?.markdown || response?.data?.markdown;
+      if (!result) throw new Error("The AI service did not return updated document content.");
+      setContent(result);
+      toast(`${action} complete. Save to keep the changes.`, "success");
+    } catch (err) {
+      toast(typeof err?.message === "string" ? err.message : `Unable to ${action.toLowerCase()}.`, "error");
+    } finally {
+      setAiProcessing(false);
+    }
+  }
+
+  function applyToolbarAction(action) {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const start = editor.selectionStart;
+    const end = editor.selectionEnd;
+    const selectedText = content.slice(start, end);
+    if (action === "Link" || action === "Image") {
+      const url = window.prompt(action === "Link" ? "Link URL" : "Image URL", "https://");
+      if (url === null) return;
+      const replacement = action === "Link"
+        ? `[${selectedText || "link text"}](${url || "url"})`
+        : `![alt text](${url || "image-url"})`;
+      insertAtSelection(editor, content, start, end, replacement, setContent);
+      return;
+    }
+    const actions = {
+      Bold: (text) => `**${text || "bold text"}**`,
+      Italic: (text) => `*${text || "italic text"}*`,
+      Code: (text) => `\`${text || "code"}\``,
+      Table: () => "| Column 1 | Column 2 |\n| --- | --- |\n| Value | Value |",
+      List: (text) => (text || "List item").split("\n").map((line) => `- ${line}`).join("\n"),
+      "Ordered List": (text) => (text || "List item").split("\n").map((line, index) => `${index + 1}. ${line}`).join("\n")
+    };
+    const replacement = actions[action]?.(selectedText);
+    if (replacement === undefined) return;
+    insertAtSelection(editor, content, start, end, replacement, setContent);
   }
 
   return (
     <>
       <Crumb items={[{ label: "Dashboard", href: "/dashboard" }, { label: "Projects", href: "/dashboard/projects" }, { label: project?.name || projectId, href: `/dashboard/projects/${projectId}` }, { label: "Documentation" }]} />
       <PageHeader title="Documentation" subtitle="Project docs and guides">
-        <button className="btn btn-primary" onClick={handleNewDoc} style={{ minHeight: 36, fontSize: 13 }} type="button">
+        <button className="btn btn-primary" onClick={handleNewDoc} disabled={loading} style={{ minHeight: 36, fontSize: 13 }} type="button">
           <Plus size={15} /> New Doc
         </button>
       </PageHeader>
 
-      {error ? <div className="stat-card" style={{ marginBottom: 16, color: "var(--danger)" }}>{error}</div> : null}
+      {error ? <div className="project-docs-error" role="alert"><span>{error}</span><button className="btn btn-ghost" onClick={() => setAttempt((value) => value + 1)} type="button">Retry</button></div> : null}
 
       {loading ? (
-        <div className="stat-card">Loading documents…</div>
+        <div className="stat-card project-docs-loading" role="status">Loading project documents...</div>
       ) : (
-        <div style={{ display: "grid", gridTemplateColumns: "220px 1fr 280px", gap: 20, minHeight: "60vh" }}>
-          <div className="stat-card" style={{ gap: 8, padding: 12, height: "fit-content", position: "sticky", top: 84 }}>
-            <div className="dash-search" style={{ minHeight: 34, height: 34 }}>
+        <div className="project-docs-workspace">
+          <div className="stat-card project-docs-sidebar">
+            <div className="dash-search project-docs-search">
               <Search size={14} color="var(--muted)" />
               <input placeholder="Search docs..." value={search} onChange={(e) => setSearch(e.target.value)} style={{ fontSize: 13 }} />
             </div>
@@ -189,44 +253,49 @@ export default function ProjectDocsPage() {
               <button
                 key={doc._id}
                 className={`sidebar-item ${activeDocId === doc._id ? "active" : ""}`}
-                onClick={() => { setActiveDocId(doc._id); setContent(doc.content || ""); }}
+                onClick={() => { setActiveDocId(doc._id); setContent(doc.content || ""); setTitle(doc.title || "Untitled document"); }}
                 style={{ borderRadius: 10, padding: "8px 10px", fontSize: 13 }}
                 type="button"
               >
                 <FileText size={15} />
-                <span>{doc.title}</span>
+                <span className="project-docs-nav-title">{doc.title}</span>
               </button>
             ))}
+            {!filteredDocs.length ? <div className="project-docs-list-empty">{search ? "No documents match this search." : "No documents yet. Create one to start writing."}</div> : null}
             <div style={{ height: 1, background: "var(--border)", margin: "8px 0" }} />
             <span className="muted" style={{ fontSize: 11, padding: "0 10px" }}>
               {currentDoc ? `Updated ${new Date(currentDoc.updatedAt || currentDoc.createdAt).toLocaleDateString()}` : "No document selected"}
             </span>
           </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            <div className="stat-card" style={{ padding: "8px 12px", gap: 4, flexDirection: "row", flexWrap: "wrap" }}>
+          <div className="project-docs-editor-column">
+            <div className="stat-card project-docs-toolbar">
               {toolbarActions.map((action) => (
-                <button key={action.label} className="icon-btn" onClick={() => toast(`${action.label} applied`, "success")} style={{ width: 32, height: 32, border: "none", background: "transparent" }} title={action.label} type="button">
+                <button key={action.label} className="icon-btn project-docs-tool" onClick={() => applyToolbarAction(action.label)} aria-label={action.label} title={action.label} type="button" disabled={!currentDoc}>
                   <action.icon size={15} />
                 </button>
               ))}
-              <div style={{ flex: 1 }} />
-              <button className="btn btn-outline" onClick={handleSave} disabled={saving || !currentDoc} style={{ minHeight: 32, padding: "0 14px", fontSize: 12 }} type="button">
+              <div className="project-docs-toolbar-spacer" />
+              <span className="project-docs-save-state">{saving ? "Saving..." : currentDoc ? `${content.length.toLocaleString()} characters` : "No document selected"}</span>
+              <button className="btn btn-outline" onClick={handleSave} disabled={saving || !currentDoc} style={{ minHeight: 34, padding: "0 14px", fontSize: 12 }} type="button">
                 {saving ? "Saving..." : "Save"}
               </button>
             </div>
 
-            <div className="stat-card" style={{ flex: 1, gap: 0, padding: 0, overflow: "hidden" }}>
+            <div className="stat-card project-docs-editor">
+              <input className="project-docs-title" aria-label="Document title" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Untitled document" disabled={!currentDoc} />
               <textarea
+                ref={editorRef}
+                aria-label="Document markdown editor"
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
-                style={{ width: "100%", height: "100%", minHeight: 400, border: "none", outline: "none", background: "transparent", color: "var(--text)", fontFamily: "JetBrains Mono, monospace", fontSize: 14, lineHeight: 1.7, padding: 20, resize: "none" }}
+                disabled={!currentDoc}
                 placeholder="Start writing your documentation..."
               />
             </div>
           </div>
 
-          <div className="stat-card" style={{ gap: 14, height: "fit-content", position: "sticky", top: 84 }}>
+          <div className="stat-card project-docs-ai-sidebar">
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <div className="logo-mark" style={{ width: 32, height: 32, background: "linear-gradient(135deg, var(--purple), var(--primary))" }}>
                 <Wand2 size={16} />
@@ -234,24 +303,19 @@ export default function ProjectDocsPage() {
               <p style={{ margin: 0, fontWeight: 700, fontSize: 14 }}>AI Assistant</p>
             </div>
             {aiActions.map((action) => (
-              <div key={action.label} style={{ position: "relative" }}>
-                <button className="sidebar-item" onClick={() => setMenuOpen(menuOpen === action.label ? null : action.label)} style={{ border: "1px solid var(--border)", borderRadius: 12, padding: "10px 12px", height: "auto", flexDirection: "column", alignItems: "flex-start", gap: 2 }} type="button">
+              <div key={action.label}>
+                <button className="project-docs-ai-action" onClick={() => handleAIAction(action.label)} disabled={!currentDoc || aiProcessing} type="button">
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <action.icon size={14} color="var(--purple)" />
-                    <span style={{ fontWeight: 700, fontSize: 13 }}>{action.label}</span>
+                    <span style={{ fontWeight: 700, fontSize: 12 }}>{aiProcessing ? "Working..." : action.label}</span>
                   </div>
                   <span className="muted" style={{ fontSize: 11 }}>{action.desc}</span>
                 </button>
-                {menuOpen === action.label && (
-                  <div style={{ position: "absolute", left: 0, top: "100%", width: 180, background: "var(--card)", border: "1px solid var(--border)", borderRadius: 12, boxShadow: "0 8px 32px rgba(0,0,0,0.2)", zIndex: 10, overflow: "hidden", marginTop: 4 }}>
-                    <button className="sidebar-item" onClick={() => handleAIAction(action.label)} style={{ borderRadius: 0, width: "100%" }} type="button">Run now</button>
-                  </div>
-                )}
               </div>
             ))}
             <div style={{ height: 1, background: "var(--border)", margin: "4px 0" }} />
-            <button className="btn btn-outline" onClick={() => toast("Exporting PDF...", "info")} style={{ minHeight: 34, fontSize: 12, width: "100%" }} type="button">Export as PDF</button>
-            <button className="btn btn-outline" onClick={() => setDeleteDialog(true)} style={{ minHeight: 34, fontSize: 12, width: "100%", color: "var(--danger)" }} type="button">Delete Document</button>
+            <button className="btn btn-outline" onClick={() => window.print()} style={{ minHeight: 36, fontSize: 12, width: "100%" }} type="button">Export / Print</button>
+            <button className="btn btn-outline" onClick={() => setDeleteDialog(true)} disabled={!currentDoc} style={{ minHeight: 36, fontSize: 12, width: "100%", color: "var(--danger)" }} type="button">Delete Document</button>
           </div>
         </div>
       )}
@@ -259,4 +323,12 @@ export default function ProjectDocsPage() {
       <ConfirmDialog open={!!deleteDialog} title="Delete Document" description="This document will be permanently deleted." confirmLabel="Delete" danger onConfirm={handleDeleteDoc} onCancel={() => setDeleteDialog(null)} />
     </>
   );
+}
+
+function insertAtSelection(editor, content, start, end, replacement, setContent) {
+  setContent(`${content.slice(0, start)}${replacement}${content.slice(end)}`);
+  requestAnimationFrame(() => {
+    editor.focus();
+    editor.setSelectionRange(start + replacement.length, start + replacement.length);
+  });
 }

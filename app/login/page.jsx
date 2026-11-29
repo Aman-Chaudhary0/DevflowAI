@@ -38,8 +38,8 @@ export default function LoginPage() {
 
   return (
     <AuthShell>
-      <AuthCard title="Welcome Back" subtitle="Sign in to continue building with AI.">
-        <form className="stack-lg" onSubmit={handleSubmit}>
+      <AuthCard className="login-card" title="Welcome back" subtitle="Sign in to continue to your workspace.">
+        <form className="stack-lg login-form" onSubmit={handleSubmit}>
           <AuthInput
             icon={authIcons.Mail}
             label="Email Address"
@@ -56,13 +56,13 @@ export default function LoginPage() {
             withPasswordToggle
             placeholder="Enter your password"
           />
-          <div className="row between wrap" style={{ gap: 12 }}>
-            <label className="row" style={{ gap: 8 }}>
+          <div className="row between wrap login-options">
+            <label className="row login-remember">
               <input type="checkbox" /> Remember Me
             </label>
-            <Link className="muted" href="/forgot-password">Forgot Password?</Link>
+            <Link className="login-forgot" href="/forgot-password">Forgot password?</Link>
           </div>
-          {error ? <p style={{ color: "var(--danger)", fontSize: 14 }}>{error}</p> : null}
+          {error ? <p className="login-error" role="alert">{error}</p> : null}
           <SubmitButton loading={loading}>Login</SubmitButton>
         </form>
         <AuthDivider />

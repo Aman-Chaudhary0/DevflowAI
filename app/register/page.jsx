@@ -58,8 +58,8 @@ export default function RegisterPage() {
 
   return (
     <AuthShell>
-      <AuthCard title="Create Your Workspace" subtitle="Join thousands of developers using AI.">
-        <form className="stack-lg" onSubmit={handleSubmit}>
+      <AuthCard className="register-card" title="Create your account" subtitle="Set up your Devflow AI workspace.">
+        <form className="stack-lg register-form" onSubmit={handleSubmit}>
           <AuthInput
             icon={authIcons.UserRound}
             label="Full Name"
@@ -74,7 +74,7 @@ export default function RegisterPage() {
             onChange={(e) => setUsername(e.target.value)}
             validation={{
               ok: username.length >= 4,
-              text: username.length >= 4 ? "Username available" : "Use at least 4 characters"
+              text: username.length >= 4 ? "At least 4 characters" : "Use at least 4 characters"
             }}
           />
           <AuthInput
@@ -100,15 +100,15 @@ export default function RegisterPage() {
             withPasswordToggle
           />
           <PasswordStrength password={password} />
-          <RegisterValidation email={email} password={password} username={username} />
-          <label className="row" style={{ gap: 8 }}>
+          <RegisterValidation email={email} username={username} />
+          <label className="register-consent">
             <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
             I agree to the{" "}
             <Link href="/terms" style={{ color: "var(--primary)" }}>Terms</Link>
             {" "}and{" "}
             <Link href="/privacy" style={{ color: "var(--primary)" }}>Privacy Policy</Link>.
           </label>
-          {error ? <p style={{ color: "var(--danger)", fontSize: 14 }}>{error}</p> : null}
+          {error ? <p className="login-error" role="alert">{error}</p> : null}
           <SubmitButton loading={loading}>Create Account</SubmitButton>
         </form>
         <AuthDivider />

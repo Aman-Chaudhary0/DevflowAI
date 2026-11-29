@@ -70,18 +70,13 @@ export function Drawer({ open, title, children, onClose }) {
   return (
     <div className="dialog-overlay" onClick={onClose}>
       <aside
-        className="dialog"
-        style={{
-          width: "min(100%, 560px)",
-          maxHeight: "calc(100vh - 40px)",
-          overflow: "auto",
-        }}
+        className="dialog drawer-dialog"
         onClick={(e) => e.stopPropagation()}
         aria-modal="true"
         role="dialog"
       >
-        <div className="flex justify-between items-center mb-4">
-          <h2 className="m-0 text-lg">{title}</h2>
+        <div className="drawer-header">
+          <h2>{title}</h2>
           <button
             className="icon-btn"
             onClick={onClose}

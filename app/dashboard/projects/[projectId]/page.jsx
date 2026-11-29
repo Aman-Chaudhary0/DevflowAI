@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Activity, Bot, FileText, FolderOpen, GitCommit, Rocket, Share2, Star, Users } from "lucide-react";
+import { Activity, Bot, ChevronRight, FileText, FolderOpen, GitCommit, Rocket, Share2, Star, Users } from "lucide-react";
 import { AvatarGroup, EmptyState, PageHeader, ProgressBar, ProgressRing, StatusBadge, toast } from "@/components/dashboard-ui";
 import { Crumb } from "@/components/workspace-primitives";
 import { api } from "@/lib/api";
@@ -195,6 +195,7 @@ export default function ProjectOverviewPage() {
               <strong className="text-base" style={{ color }}>{val}</strong>
             </div>
           ))}
+          <Link className="btn btn-outline project-overview-tasks-link" href={`/dashboard/projects/${projectId}/tasks`}>View project tasks <ChevronRight size={15} /></Link>
         </div>
         <div className="stat-card project-overview-card project-deployment-card">
           <p className="project-overview-card-title">Deployment</p>
@@ -265,14 +266,21 @@ export default function ProjectOverviewPage() {
       {/* AI Widget + Docs + Team */}
       <div className="dash-grid-3 project-overview-bottom">
         <div className="stat-card project-overview-card project-ai-card">
-          <div className="flex items-center gap-2.5">
+          <div className="project-ai-heading">
             <div className="logo-mark" style={{ width: 36, height: 36, background: "linear-gradient(135deg, var(--purple), var(--primary))" }}><Bot size={18} /></div>
-            <p className="m-0 font-bold text-[15px]">AI Assistant</p>
+            <div>
+              <p className="m-0 font-bold text-[15px]">AI Assistant</p>
+              <p className="project-ai-subtitle">Quick actions for this codebase</p>
+            </div>
           </div>
-          {[ ["Generate Docs", "Auto-document this project"], ["Explain Folder", "Understand the codebase"], ["Review Project", "Get AI code review"] ].map(([label, desc]) => (
-            <button key={label} className="sidebar-item border border-(--border)/40 rounded-xl flex-col items-start h-auto" style={{ padding: "10px 14px", gap: 2 }} onClick={() => toast(`${label} started`, "info")} type="button">
-              <span className="font-bold text-[13px]">{label}</span>
-              <span className="muted text-[11px]">{desc}</span>
+          {[ ["Generate Docs", "Auto-document this project", FileText], ["Explain Folder", "Understand the codebase", FolderOpen], ["Review Project", "Get AI code review", Bot] ].map(([label, desc, Icon]) => (
+            <button key={label} className="project-ai-action" onClick={() => toast(`${label} started`, "info")} type="button">
+              <span className="project-ai-action-icon"><Icon size={16} /></span>
+              <span className="project-ai-action-copy">
+                <strong>{label}</strong>
+                <small>{desc}</small>
+              </span>
+              <ChevronRight className="project-ai-action-arrow" size={16} />
             </button>
           ))}
         </div>

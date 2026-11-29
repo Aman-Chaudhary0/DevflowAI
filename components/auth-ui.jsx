@@ -41,7 +41,7 @@ export function AuthShell({ children }) {
       </div>
       <footer className="auth-footer">
         <span>Copyright 2026 Devflow AI</span>
-        <span className="row wrap gap-3">
+        <span className="auth-footer-links">
           <Link href="/privacy">Privacy</Link>
           <Link href="/terms">Terms</Link>
           <Link href="/contact">Support</Link>
@@ -90,10 +90,10 @@ export function BrandPanel() {
 }
 
 // AuthCard is a component that renders a styled card for authentication forms, displaying a title, subtitle, and any child components passed to it.
-export function AuthCard({ title, subtitle, children }) {
+export function AuthCard({ title, subtitle, children, className = "" }) {
   return (
-    <div className="auth-card">
-      <div className="stack text-center">
+    <div className={`auth-card ${className}`.trim()}>
+      <div className="stack text-center auth-card-heading">
         <h2 className="h2">{title}</h2>
         <p className="muted">{subtitle}</p>
       </div>
@@ -274,18 +274,14 @@ export function OtpInput() {
 }
 
 // RegisterValidation is a component that provides real-time validation feedback for the registration form, checking the username, email, and password against specific criteria and displaying corresponding validation messages.
-export function RegisterValidation({ username, email, password }) {
+export function RegisterValidation({ username, email }) {
   const validations = useMemo(() => [
-    { label: "Username available", ok: username.length >= 4 },
+    { label: "Username length", ok: username.length >= 4 },
     { label: "Valid email", ok: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) },
-    { label: "Password length", ok: password.length >= 8 },
-    { label: "Special character", ok: /[^A-Za-z0-9]/.test(password) },
-    { label: "Number", ok: /\d/.test(password) },
-    { label: "Uppercase", ok: /[A-Z]/.test(password) }
-  ], [email, password, username]);
+  ], [email, username]);
 
   return (
-    <div className="grid grid-2">
+    <div className="grid grid-2 register-validation">
       {validations.map((item) => (
         <span className={item.ok ? "auth-valid" : "auth-invalid"} key={item.label}>
           {item.ok ? <Check size={14} /> : <X size={14} />} {item.label}

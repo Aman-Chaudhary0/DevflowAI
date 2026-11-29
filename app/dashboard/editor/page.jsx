@@ -5,11 +5,6 @@ import { Code2, FileCode, Plus, Save, Sparkles, Terminal, Trash2, X } from "luci
 import { ConfirmDialog, toast } from "@/components/dashboard-ui";
 import { api } from "@/lib/api";
 
-const emptyTemplate = `export default function Example() {
-  return <div>Hello from DevFlow AI</div>;
-}
-`;
-
 export default function WebEditorPage() {
   const [files, setFiles] = useState([]);
   const [activeFileId, setActiveFileId] = useState("");
@@ -17,11 +12,7 @@ export default function WebEditorPage() {
   const [newFileName, setNewFileName] = useState("");
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [showTerminal, setShowTerminal] = useState(true);
-  const [terminalOutput, setTerminalOutput] = useState([
-    "Devflow AI IDE ready.",
-    "$ npm run dev",
-    "✓ local preview available"
-  ]);
+  const [terminalOutput, setTerminalOutput] = useState(["Editor ready. Select a file to begin."]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -33,6 +24,8 @@ export default function WebEditorPage() {
     () => files.find((file) => file._id === activeFileId) || null,
     [files, activeFileId],
   );
+  const hasUnsavedChanges = Boolean(activeFile && draft !== (activeFile.content || ""));
+  const lineCount = draft ? draft.split("\n").length : 1;
 
   const normalizeFileName = (value) => value.replace(/[\\/:*?"<>|]+/g, "").trim();
 
@@ -56,21 +49,19 @@ export default function WebEditorPage() {
       );
 
       setFiles(hydrated);
-      if (!hydrated.length) {
-        setActiveFileId("");
-        setDraft("");
-        return;
-      }
-      if (!hydrated.some((file) => file._id === activeFileId)) {
-        setActiveFileId(hydrated[0]._id);
-      }
+      if (!hydrated.length) setDraft("");
+      setActiveFileId((currentId) =>
+        hydrated.some((file) => file._id === currentId)
+          ? currentId
+          : hydrated[0]?._id || "",
+      );
     } catch (err) {
       setError(err.message || "Unable to load files");
       toast(err.message || "Unable to load files", "error");
     } finally {
       setLoading(false);
     }
-  }, [activeFileId]);
+  }, []);
 
   useEffect(() => {
     loadFiles();
@@ -86,11 +77,6 @@ export default function WebEditorPage() {
 
   const handleSave = async () => {
     if (!activeFile) return;
-
-    if (!draft.trim()) {
-      toast("File content cannot be empty. Add some code before saving.", "error");
-      return;
-    }
 
     try {
       setSaving(true);
@@ -147,11 +133,6 @@ export default function WebEditorPage() {
     }
   };
 
-  const handleDeleteFile = async () => {
-    if (!activeFile) return;
-    setDeleteDialogOpen(true);
-  };
-
   const confirmDeleteFile = async () => {
     if (!activeFile) return;
 
@@ -172,18 +153,48 @@ export default function WebEditorPage() {
     }
   };
 
-  const runAICodeImprovement = () => {
+  const runAIReview = async () => {
+    if (!activeFile || !draft.trim()) {
+      toast("Open a file with code before running an AI review.", "warning");
+      return;
+    }
     setAiAnalyzing(true);
-    toast("AI Copilot analyzing code…", "info");
-    setTimeout(() => {
-      setAiAnalyzing(false);
-      setDraft((prev) => `${prev}\n\n// AI Optimized: smaller, clearer logic and a safer default export.`);
-      setTerminalOutput((prev) => [
-        ...prev,
-        "AI optimization applied to the active file."
+    try {
+      const response = await api.ai.tools.reviewCode({
+        code: draft,
+        language: activeFile.language || "plaintext",
+        reviewFocus: "Correctness, security, performance, maintainability, and readability",
+      });
+      const result = response?.data?.result;
+      const findings = result?.findings || [];
+      setTerminalOutput([
+        result?.summary || "Review complete.",
+        ...findings.map((finding) => `${finding.severity || "Finding"}: ${finding.title}`),
+        ...(findings.length ? [] : ["No findings were returned."]),
       ]);
-      toast("AI code suggestions applied.", "success");
-    }, 1000);
+      setShowTerminal(true);
+      toast(`AI review complete: ${findings.length} finding${findings.length === 1 ? "" : "s"}.`, "success");
+    } catch (err) {
+      toast(err.message || "AI review failed", "error");
+    } finally {
+      setAiAnalyzing(false);
+    }
+  };
+
+  const handleEditorKeyDown = (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+      event.preventDefault();
+      handleSave();
+      return;
+    }
+    if (event.key === "Tab") {
+      event.preventDefault();
+      const input = event.currentTarget;
+      const start = input.selectionStart;
+      const end = input.selectionEnd;
+      setDraft(`${draft.slice(0, start)}  ${draft.slice(end)}`);
+      requestAnimationFrame(() => input.setSelectionRange(start + 2, start + 2));
+    }
   };
 
   const handleSelectFile = async (fileId) => {
@@ -212,67 +223,57 @@ export default function WebEditorPage() {
 
   if (loading) {
     return (
-      <div className="card p-6 text-sm text-(--muted)">Loading workspace files…</div>
+      <div className="card editor-loading"><span className="editor-loading-spinner" />Loading workspace files...</div>
     );
   }
 
   return (
-    <div style={{ height: "calc(100vh - 100px)", display: "flex", flexDirection: "column", background: "#0b0f19", border: "1px solid var(--border)", borderRadius: 16, overflow: "hidden", margin: 16 }}>
-      <div style={{ height: 48, background: "#111827", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 16px" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+    <div className="editor-workspace">
+      <div className="editor-toolbar">
+        <div className="editor-brand">
           <Code2 size={20} style={{ color: "var(--primary)" }} />
-          <span style={{ fontSize: 13, fontWeight: 700, color: "var(--fg)" }}>Devflow Web IDE</span>
+          <span className="editor-brand-title">Devflow Editor</span>
           {activeFile ? (
-            <span style={{ fontSize: 11, padding: "2px 8px", borderRadius: 6, background: "rgba(59, 130, 246, 0.15)", color: "#3b82f6", fontWeight: 600 }}>
+            <span className="editor-current-path">
               {activeFile.path}
             </span>
           ) : null}
+          {hasUnsavedChanges && <span className="editor-unsaved-indicator">Unsaved changes</span>}
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <div className="editor-toolbar-actions">
           <input
+            className="editor-new-file-input"
             value={newFileName}
             onChange={(event) => setNewFileName(event.target.value)}
             placeholder="filename.js"
-            style={{
-              minWidth: 150,
-              height: 32,
-              borderRadius: 8,
-              border: "1px solid var(--border)",
-              background: "#0b0f19",
-              color: "var(--fg)",
-              padding: "0 10px",
-              fontSize: 12,
-            }}
           />
-          <button className="btn btn-outline" onClick={handleCreateFile} type="button" style={{ minHeight: 32, fontSize: 12, gap: 6 }}>
+          <button className="btn btn-outline editor-toolbar-button" onClick={handleCreateFile} type="button">
             <Plus size={14} /> New File
           </button>
-          <button className="btn btn-outline" onClick={runAICodeImprovement} disabled={aiAnalyzing} type="button" style={{ minHeight: 32, fontSize: 12, gap: 6 }}>
-            <Sparkles size={14} style={{ color: "#a855f7" }} /> {aiAnalyzing ? "Optimizing..." : "AI Copilot"}
+          <button className="btn btn-outline editor-toolbar-button" onClick={runAIReview} disabled={aiAnalyzing || !activeFile} type="button">
+            <Sparkles size={14} /> {aiAnalyzing ? "Reviewing..." : "Review with AI"}
           </button>
-          <button className="btn btn-primary" onClick={handleSave} disabled={!activeFile || saving} type="button" style={{ minHeight: 32, fontSize: 12, gap: 6 }}>
-            <Save size={14} /> {saving ? "Saving..." : "Save Code"}
+          <button className="btn btn-primary editor-toolbar-button" onClick={handleSave} disabled={!activeFile || saving || !hasUnsavedChanges} type="button">
+            <Save size={14} /> {saving ? "Saving..." : "Save"}
           </button>
           {activeFile ? (
-            <button className="btn btn-ghost" onClick={() => setDeleteDialogOpen(true)} type="button" style={{ minHeight: 32, fontSize: 12, gap: 6 }}>
+            <button className="btn btn-ghost editor-toolbar-button" onClick={() => setDeleteDialogOpen(true)} type="button">
               <Trash2 size={14} /> Delete
             </button>
           ) : null}
         </div>
       </div>
 
-      {error ? (
-        <div className="card m-4 p-4 text-sm text-(--danger)">{error}</div>
-      ) : null}
+      {error ? <div className="editor-error" role="alert">{error}</div> : null}
 
-      <div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
-        <div style={{ width: 240, background: "#0f172a", borderRight: "1px solid var(--border)", padding: 12, display: "flex", flexDirection: "column" }}>
-          <div style={{ fontSize: 11, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: 1, marginBottom: 12 }}>
+      <div className="editor-workspace-body">
+        <aside className="editor-explorer">
+          <div className="editor-explorer-heading">
             Workspace Explorer
           </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <div className="editor-file-list">
             {fileTree.length === 0 ? (
               <div className="muted text-sm">No files yet.</div>
             ) : (
@@ -280,20 +281,7 @@ export default function WebEditorPage() {
                 <button
                   key={file._id}
                   onClick={() => handleSelectFile(file._id)}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    padding: "8px 10px",
-                    borderRadius: 8,
-                    fontSize: 12,
-                    fontWeight: activeFileId === file._id ? 600 : 400,
-                    background: activeFileId === file._id ? "rgba(59, 130, 246, 0.15)" : "transparent",
-                    color: activeFileId === file._id ? "#3b82f6" : "var(--muted)",
-                    border: "none",
-                    cursor: "pointer",
-                    textAlign: "left"
-                  }}
+                  className={`editor-file-button${activeFileId === file._id ? " active" : ""}`}
                   type="button"
                 >
                   <FileCode size={15} />
@@ -302,68 +290,63 @@ export default function WebEditorPage() {
               ))
             )}
           </div>
-        </div>
+        </aside>
 
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", background: "#0b0f19", position: "relative" }}>
+        <section className="editor-code-pane" aria-label="Code editor">
           {activeFile ? (
             <>
-              <div style={{ background: "#111827", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "center" }}>
-                <div style={{ padding: "8px 16px", background: "#0b0f19", borderRight: "1px solid var(--border)", borderTop: "2px solid var(--primary)", fontSize: 12, fontWeight: 600, display: "flex", alignItems: "center", gap: 8 }}>
-                  <FileCode size={14} style={{ color: "var(--primary)" }} />
+              <div className="editor-tabs">
+                <div className="editor-tab">
+                  <FileCode size={14} />
                   {activeFile.path}
                 </div>
               </div>
 
               <textarea
+                className="editor-textarea"
+                aria-label={`Editor content for ${activeFile.path}`}
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
-                style={{
-                  flex: 1,
-                  width: "100%",
-                  background: "#0b0f19",
-                  color: "#f8fafc",
-                  fontFamily: "'Fira Code', 'Courier New', monospace",
-                  fontSize: 13,
-                  lineHeight: 1.6,
-                  padding: 16,
-                  border: "none",
-                  outline: "none",
-                  resize: "none"
-                }}
+                onKeyDown={handleEditorKeyDown}
+                spellCheck={false}
               />
             </>
           ) : (
-            <div className="p-6 text-(--muted)">Create or select a file to begin editing.</div>
+            <div className="editor-empty-state">
+              <FileCode size={28} />
+              <strong>Create or select a file</strong>
+              <span>Your code will appear here when a file is open.</span>
+            </div>
           )}
 
           {showTerminal ? (
-            <div style={{ height: 160, background: "#090d16", borderTop: "1px solid var(--border)", padding: 12, fontFamily: "monospace", fontSize: 12, display: "flex", flexDirection: "column" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", color: "var(--muted)", marginBottom: 8, borderBottom: "1px solid color-mix(in srgb, var(--border) 40%, transparent)", paddingBottom: 4 }}>
-                <span style={{ display: "flex", alignItems: "center", gap: 6 }}><Terminal size={14} /> Integrated Terminal</span>
-                <button onClick={() => setShowTerminal(false)} style={{ background: "none", border: "none", color: "var(--muted)", cursor: "pointer" }} type="button"><X size={14} /></button>
+            <div className="editor-output-panel">
+              <div className="editor-output-heading">
+                <span><Terminal size={14} /> Editor output</span>
+                <button onClick={() => setShowTerminal(false)} aria-label="Hide editor output" type="button"><X size={14} /></button>
               </div>
 
-              <div style={{ flex: 1, overflowY: "auto", color: "#10b981" }}>
+              <div className="editor-output-content">
                 {terminalOutput.map((line, index) => (
-                  <div key={`${line}-${index}`} style={{ marginBottom: 2 }}>{line}</div>
+                  <div key={`${line}-${index}`}>{line}</div>
                 ))}
               </div>
             </div>
           ) : null}
-        </div>
+        </section>
       </div>
 
-      <div style={{ height: 28, background: "#111827", borderTop: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 12px", fontSize: 11, color: "var(--muted)" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <span style={{ display: "flex", alignItems: "center", gap: 4 }}>main</span>
+      <div className="editor-statusbar">
+        <div>
+          <span>main</span>
           <span>UTF-8</span>
           <span>{activeFile?.language || "JavaScript"}</span>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <button onClick={() => setShowTerminal(!showTerminal)} style={{ background: "none", border: "none", color: "var(--muted)", cursor: "pointer", fontSize: 11 }} type="button">
-            Terminal {showTerminal ? "Hide" : "Show"}
+        <div>
+          <button onClick={() => setShowTerminal(!showTerminal)} type="button">
+            Output {showTerminal ? "Hide" : "Show"}
           </button>
-          <span>{activeFile ? `Ln 1, Col 1` : "No file open"}</span>
+          <span>{activeFile ? `${lineCount} lines` : "No file open"}</span>
         </div>
       </div>
 

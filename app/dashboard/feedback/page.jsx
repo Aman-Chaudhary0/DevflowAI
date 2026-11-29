@@ -1,4 +1,4 @@
-import { WorkspacePage } from "@/components/final-pages";
+import { FeedbackPage } from "@/components/remaining-pages";
 export default function Page() {
-  return <WorkspacePage kind="Feedback" />;
+  return <FeedbackPage dashboard />;
 }
