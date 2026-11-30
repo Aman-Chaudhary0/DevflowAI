@@ -17,7 +17,6 @@ const breadcrumbRoutes = {
   Team: "/dashboard/team",
   Members: "/dashboard/team/members",
   Activity: "/dashboard/team/activity",
-  Calendar: "/dashboard/team/calendar",
   Editor: "/dashboard/editor",
   Snippets: "/dashboard/editor/snippets",
   Playground: "/dashboard/editor/playground",

@@ -92,6 +92,14 @@ export const workspaceMembersSchema = z.object({
   })
 });
 
+export const workspaceMemberRoleParamsSchema = z.object({
+  params: z.object({
+    workspaceId: z.string().trim().regex(/^[a-fA-F0-9]{24}$/, "Invalid workspace id"),
+    memberId: z.string().trim().regex(/^[a-fA-F0-9]{24}$/, "Invalid workspace member id")
+  }),
+  body: z.object({ role: z.enum(["admin", "member", "viewer"]) }).strict()
+});
+
 export const projectMembersSchema = z.object({
   params: z.object({
     projectId: z.string().trim().regex(/^[a-fA-F0-9]{24}$/, "Invalid project id")

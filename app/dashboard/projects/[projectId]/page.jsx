@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Activity, Bot, ChevronRight, FileText, FolderOpen, GitCommit, Rocket, Share2, Star, Users } from "lucide-react";
-import { AvatarGroup, EmptyState, PageHeader, ProgressBar, ProgressRing, StatusBadge, toast } from "@/components/dashboard-ui";
+import { AvatarGroup, ConfirmDialog, EmptyState, PageHeader, ProgressBar, ProgressRing, StatusBadge, toast } from "@/components/dashboard-ui";
 import { Crumb } from "@/components/workspace-primitives";
 import { api } from "@/lib/api";
 
@@ -49,10 +49,13 @@ function formatTaskStatus(status = "") {
 
 export default function ProjectOverviewPage() {
   const { projectId } = useParams();
+  const router = useRouter();
   const [project, setProject] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [overviewData, setOverviewData] = useState({ tasks: [], files: [], activities: [], deployments: [], documents: [], members: [] });
+  const [projectAction, setProjectAction] = useState("");
+  const [cloneDialog, setCloneDialog] = useState(false);
 
   useEffect(() => {
     let ignore = false;
@@ -148,6 +151,58 @@ export default function ProjectOverviewPage() {
   const latestDeployment = overviewData.deployments[0] || null;
   const documents = overviewData.documents;
 
+  async function toggleStar() {
+    if (projectAction) return;
+    const starred = !project.settings?.starred;
+    setProjectAction("star");
+    try {
+      const response = await api.projects.update(projectId, { settings: { starred } });
+      const updated = response?.data?.project || response?.project;
+      setProject((current) => ({ ...current, ...(updated || {}), settings: { ...(current?.settings || {}), ...(updated?.settings || {}), starred } }));
+      toast(starred ? "Project added to favorites" : "Project removed from favorites", "success");
+    } catch (err) {
+      toast(err.message || "Unable to update favorite", "error");
+    } finally {
+      setProjectAction("");
+    }
+  }
+
+  async function shareProject() {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard access is unavailable in this browser.");
+      await navigator.clipboard.writeText(window.location.href);
+      toast(project.visibility === "private" ? "Project link copied. Only people with project access can open it." : "Project link copied to clipboard", "success");
+    } catch (err) {
+      toast(err.message || "Could not copy the project link", "error");
+    }
+  }
+
+  async function cloneProject() {
+    if (projectAction) return;
+    setProjectAction("clone");
+    try {
+      const baseSlug = String(project.slug || project.name || "project").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "project";
+      const slug = `${baseSlug}-copy-${Date.now().toString(36)}`;
+      const response = await api.projects.create({
+        name: `${String(project.name || "Project").slice(0, 110)} (Copy)`,
+        slug,
+        description: project.description || "",
+        visibility: project.visibility || "private",
+        repository: project.repository || { provider: "none", name: "", url: "", defaultBranch: "main" },
+        settings: { ...(project.settings || {}), starred: false }
+      });
+      const cloned = response?.data?.project || response?.project;
+      if (!cloned?._id) throw new Error("The project was cloned, but no project link was returned.");
+      toast("Project settings cloned. Tasks, files, and deployments were not copied.", "success");
+      setCloneDialog(false);
+      router.push(`/dashboard/projects/${cloned._id}`);
+    } catch (err) {
+      toast(err.message || "Unable to clone project", "error");
+    } finally {
+      setProjectAction("");
+    }
+  }
+
   return (
     <div className="project-overview">
       <Crumb items={[{ label: "Dashboard", href: "/dashboard" }, { label: "Projects", href: "/dashboard/projects" }, { label: project.name }]} />
@@ -168,9 +223,9 @@ export default function ProjectOverviewPage() {
           </div>
         </div>
         <div className="project-overview-actions">
-          <button className="btn btn-outline" onClick={() => toast("Added to favorites", "success")} type="button"><Star size={15} /> Star</button>
-          <button className="btn btn-outline" onClick={() => toast("Link copied", "success")} type="button"><Share2 size={15} /> Share</button>
-          <button className="btn btn-primary" onClick={() => toast("Cloning...", "info")} type="button"><GitCommit size={15} /> Clone</button>
+          <button className={`btn btn-outline${project.settings?.starred ? " is-starred" : ""}`} onClick={toggleStar} disabled={projectAction === "star"} aria-pressed={!!project.settings?.starred} type="button"><Star size={15} fill={project.settings?.starred ? "currentColor" : "none"} /> {project.settings?.starred ? "Starred" : "Star"}</button>
+          <button className="btn btn-outline" onClick={shareProject} type="button"><Share2 size={15} /> Share</button>
+          <button className="btn btn-primary" onClick={() => setCloneDialog(true)} disabled={!!projectAction} type="button"><GitCommit size={15} /> Clone</button>
         </div>
       </section>
 
@@ -210,6 +265,9 @@ export default function ProjectOverviewPage() {
           </div>
           <p className="muted m-0 text-xs">{latestDeployment ? `Last deploy: ${formatActivityAge(latestDeployment.createdAt)}` : "No deployments yet"}</p>
           <p className="m-0 text-xs font-semibold">{overviewData.deployments.length} recorded deployment{overviewData.deployments.length === 1 ? "" : "s"}</p>
+          <Link className="btn btn-outline project-deployment-action" href={project.repository?.provider === "github" && project.repository?.name ? `/dashboard/deployments/create?projectId=${encodeURIComponent(projectId)}` : `/dashboard/projects/${projectId}/settings`}>
+            <Rocket size={14} /> {project.repository?.provider === "github" && project.repository?.name ? "Deploy project" : "Connect a repository"}
+          </Link>
         </div>
       </div>
 
@@ -273,15 +331,15 @@ export default function ProjectOverviewPage() {
               <p className="project-ai-subtitle">Quick actions for this codebase</p>
             </div>
           </div>
-          {[ ["Generate Docs", "Auto-document this project", FileText], ["Explain Folder", "Understand the codebase", FolderOpen], ["Review Project", "Get AI code review", Bot] ].map(([label, desc, Icon]) => (
-            <button key={label} className="project-ai-action" onClick={() => toast(`${label} started`, "info")} type="button">
+          {[ ["Generate Docs", "Auto-document this project", FileText, `/dashboard/projects/${projectId}/docs`], ["Explain Folder", "Understand the codebase", FolderOpen, `/dashboard/ai/chat?prompt=${encodeURIComponent(`Help me understand the folder structure and architecture of ${project.name}. Repository: ${project.repository?.name || "not connected"}. Ask me for a folder path or code if needed.`)}`], ["Review Project", "Get AI code review", Bot, `/dashboard/ai/chat?prompt=${encodeURIComponent(`Help me review ${project.name} for correctness, security, performance, and maintainability. Repository: ${project.repository?.name || "not connected"}. Ask me to share code or a pull request so you can review actual project files.`)}`] ].map(([label, desc, Icon, href]) => (
+            <Link key={label} className="project-ai-action" href={href}>
               <span className="project-ai-action-icon"><Icon size={16} /></span>
               <span className="project-ai-action-copy">
                 <strong>{label}</strong>
                 <small>{desc}</small>
               </span>
               <ChevronRight className="project-ai-action-arrow" size={16} />
-            </button>
+            </Link>
           ))}
         </div>
 
@@ -329,6 +387,14 @@ export default function ProjectOverviewPage() {
           <Link className="btn btn-outline project-team-invite" href={`/dashboard/projects/${projectId}/team?invite=1`}><Users size={14} /> Invite Member</Link>
         </div>
       </div>
+      <ConfirmDialog
+        open={cloneDialog}
+        title="Clone project settings?"
+        description="This creates a new project with the same description, repository, visibility, and technology settings. Tasks, files, team memberships, and deployments are not copied."
+        confirmLabel={projectAction === "clone" ? "Cloning…" : "Clone project"}
+        onConfirm={cloneProject}
+        onCancel={() => !projectAction && setCloneDialog(false)}
+      />
     </div>
   );
 }

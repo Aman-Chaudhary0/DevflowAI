@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Bot, Braces, Database, FileCode2, Layers3, Rocket, ShieldCheck, Sparkles } from "lucide-react";
 import { EmptyState, PageHeader, SkeletonCard, StatCard, toast } from "@/components/dashboard-ui";
 import { api } from "@/lib/api";
 import { backendGeneratorExamples } from "@/lib/mock/ai";
 
 const tabs = ["Architecture", "Database", "API", "Code"];
+const DRAFT_STORAGE_KEY = "devflow:backend-generator:draft:v1";
 
 export default function BackendGeneratorPage() {
   const examples = backendGeneratorExamples;
@@ -14,21 +15,59 @@ export default function BackendGeneratorPage() {
   const [stage, setStage] = useState("empty");
   const [result, setResult] = useState(null);
   const [tab, setTab] = useState("Architecture");
+  const [draftSaved, setDraftSaved] = useState(false);
+
+  useEffect(() => {
+    try {
+      const savedDraft = localStorage.getItem(DRAFT_STORAGE_KEY);
+      if (!savedDraft) return;
+      const draft = JSON.parse(savedDraft);
+      if (typeof draft.prompt === "string") setPrompt(draft.prompt);
+      if (draft.result && typeof draft.result === "object") {
+        setResult(draft.result);
+        setStage("generated");
+      }
+      if (tabs.includes(draft.tab)) setTab(draft.tab);
+      setDraftSaved(true);
+    } catch {
+      toast("Saved draft could not be restored", "error");
+    }
+  }, []);
+
+  function saveDraft() {
+    if (!prompt.trim() && !result) {
+      toast("Add a project brief before saving a draft", "error");
+      return;
+    }
+    try {
+      localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({
+        prompt,
+        result,
+        tab,
+        savedAt: new Date().toISOString()
+      }));
+      setDraftSaved(true);
+      toast("Draft saved on this device");
+    } catch {
+      setDraftSaved(false);
+      toast("Draft could not be saved in this browser", "error");
+    }
+  }
   async function generate() {
     if (!prompt.trim()) return toast("Describe the backend you want to build", "error");
     if (stage === "generating") return;
-    setStage("generating"); setResult(null);
+    setStage("generating"); setResult(null); setDraftSaved(false);
     try { const response = await api.ai.tools.backendBlueprint({ prompt }); setResult(response.data?.result); setStage("generated"); toast("Backend blueprint is ready"); }
     catch (error) { setStage("error"); toast(error.message || "AI generation failed", "error"); }
   }
   return <div className="backend-generator-page">
-    <PageHeader title="AI Backend Generator" subtitle="Turn a product brief into a structured backend blueprint, ready for your engineering team."><button className="btn btn-outline" type="button" onClick={() => toast("Draft saved")}>Save draft</button></PageHeader>
+    <PageHeader title="AI Backend Generator" subtitle="Turn a product brief into a structured backend blueprint, ready for your engineering team."><button className="btn btn-outline" type="button" onClick={saveDraft} disabled={!prompt.trim() && !result}>{draftSaved ? "Draft saved" : "Save draft"}</button></PageHeader>
     <div className="backend-generator-layout">
       <section className="backend-generator-card backend-generator-brief" style={{ background: "linear-gradient(180deg, rgba(59,130,246,.09), transparent 28%), var(--card)" }}>
         <div className="backend-generator-card-heading"><div><h2>Project brief</h2><p>Include users, data, integrations, and key workflows.</p></div><span className="backend-generator-heading-icon"><Bot size={19} color="var(--primary)" /></span></div>
         <label className="backend-generator-prompt-label" htmlFor="backend-generator-prompt">What are you building?</label>
-        <textarea id="backend-generator-prompt" className="backend-generator-prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Build a multi-tenant appointment platform with doctors, patients, availability, reminders, payments, and role-based access." />
-        <div className="backend-generator-actions"><button className="btn btn-primary" onClick={generate} type="button">Generate blueprint</button><button className="btn btn-ghost" onClick={() => setPrompt("")} type="button">Clear</button></div>
+        <textarea id="backend-generator-prompt" className="backend-generator-prompt" value={prompt} onChange={(e) => { setPrompt(e.target.value); setDraftSaved(false); }} placeholder="Build a multi-tenant appointment platform with doctors, patients, availability, reminders, payments, and role-based access." />
+        <div className="backend-generator-actions"><button className="btn btn-primary" onClick={generate} type="button">Generate blueprint</button><button className="btn btn-ghost" onClick={() => { setPrompt(""); setResult(null); setStage("empty"); setDraftSaved(false); try { localStorage.removeItem(DRAFT_STORAGE_KEY); } catch { /* Browser storage may be unavailable. */ } }} type="button">Clear</button></div>
         <div className="backend-generator-template-heading"><h3>Quick templates</h3><span>Load a starting point</span></div>
         <div className="backend-generator-templates">{examples.map((example) => <button key={example.id} className="backend-generator-template" type="button" onClick={() => setPrompt(example.prompt)}><span className="backend-generator-template-title"><Rocket size={15} color="var(--primary)" />{example.title}</span><span className="backend-generator-template-description">{example.prompt}</span></button>)}</div>
       </section>

@@ -28,7 +28,7 @@ export const repositories = asyncHandler(async (req, res) => res.json(new ApiRes
 export const repositoryById = asyncHandler(async (req, res) => res.json(new ApiResponse(200, { repository: await getGitHubRepositoryById(req.user._id, req.params.repositoryId) }, "Repository fetched")));
 export const repositoryResource = asyncHandler(async (req, res) => {
   const { owner, repo, resource } = req.params;
-  const result = await getGitHubRepositoryData(req.user._id, owner, repo, resource, Number(req.query.page || 1), Number(req.query.perPage || 30));
+  const result = await getGitHubRepositoryData(req.user._id, owner, repo, resource, Number(req.query.page || 1), Number(req.query.perPage || 30), Number(req.query.pullNumber || 0));
   res.json(new ApiResponse(200, Array.isArray(result?.data) ? { [resource]: result.data, pagination: result.pagination } : { [resource]: result }, "GitHub data fetched"));
 });
 export const sync = asyncHandler(async (req, res) => res.json(new ApiResponse(200, await syncGitHub(req.user._id), "GitHub synchronization completed")));

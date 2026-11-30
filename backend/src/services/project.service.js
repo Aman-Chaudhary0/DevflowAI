@@ -316,6 +316,53 @@ export async function updateProjectForUser(user, projectId, input) {
   }
 }
 
+export async function updateProjectMemberRoleForUser(user, projectId, memberId, nextRole) {
+  const { project, role: actorRole } = await assertProjectAccess(user._id, projectId);
+  if (!["owner", "admin"].includes(actorRole)) {
+    throw new ApiError(403, "You do not have permission to manage this project's members");
+  }
+
+  const member = await ProjectMember.findOne({ _id: memberId, project: project._id });
+  if (!member) throw new ApiError(404, "Project member not found");
+  const isProjectOwner = String(member.user) === String(project.owner?._id || project.owner) || member.role === "owner";
+  if (isProjectOwner) throw new ApiError(400, "The project owner's role cannot be changed");
+  if (actorRole === "admin" && (member.role === "admin" || nextRole === "admin")) {
+    throw new ApiError(403, "Only the project owner can change an admin role");
+  }
+
+  member.role = nextRole;
+  await member.save();
+  const updated = await ProjectMember.findById(member._id).populate("user", "_id name email avatar").lean();
+  return {
+    _id: updated._id,
+    project: updated.project,
+    user: updated.user,
+    role: updated.role,
+    addedBy: updated.addedBy || null,
+    joinedAt: updated.joinedAt,
+    createdAt: updated.createdAt,
+    updatedAt: updated.updatedAt
+  };
+}
+
+export async function removeProjectMemberForUser(user, projectId, memberId) {
+  const { project, role: actorRole } = await assertProjectAccess(user._id, projectId);
+  if (!["owner", "admin"].includes(actorRole)) {
+    throw new ApiError(403, "You do not have permission to manage this project's members");
+  }
+
+  const member = await ProjectMember.findOne({ _id: memberId, project: project._id });
+  if (!member) throw new ApiError(404, "Project member not found");
+  const isProjectOwner = String(member.user) === String(project.owner?._id || project.owner) || member.role === "owner";
+  if (isProjectOwner) throw new ApiError(400, "The project owner cannot be removed");
+  if (actorRole === "admin" && member.role === "admin") {
+    throw new ApiError(403, "Only the project owner can remove an admin");
+  }
+
+  await member.deleteOne();
+  return { memberId: String(member._id), userId: String(member.user) };
+}
+
 export async function deleteProjectForUser(user, projectId) {
   const { project, role } = await assertProjectAccess(user._id, projectId);
 
@@ -347,12 +394,16 @@ export async function getDashboardSummaryForUser(userId) {
   if (workspaceIds.length) activityScopes.push({ workspace: { $in: workspaceIds } });
   const activityQuery = activityScopes.length ? { $or: activityScopes } : { _id: { $exists: false } };
 
-  const [totalProjects, activeProjects, archivedProjects, taskCount, openTaskCount, deploymentCount, latestDeployment, storageAgg, recentProjects, recentActivity, workspaceMemberIds] = await Promise.all([
+  const [totalProjects, activeProjects, archivedProjects, taskCount, openTaskCount, taskStatusCounts, deploymentCount, latestDeployment, storageAgg, recentProjects, recentActivity, workspaceMemberIds, projectMemberIds, projectOwnerIds] = await Promise.all([
     Project.countDocuments(query),
     Project.countDocuments({ ...query, status: "active" }),
     Project.countDocuments({ ...query, status: "archived" }),
     Task.countDocuments({ project: { $in: projectIds } }),
     Task.countDocuments({ project: { $in: projectIds }, status: { $ne: "done" } }),
+    Task.aggregate([
+      { $match: { project: { $in: projectIds } } },
+      { $group: { _id: "$status", count: { $sum: 1 } } }
+    ]),
     Deployment.countDocuments({ project: { $in: projectIds } }),
     Deployment.findOne({ project: { $in: projectIds } }).sort({ createdAt: -1 }).select("createdAt").lean(),
     ProjectFile.aggregate([
@@ -374,13 +425,17 @@ export async function getDashboardSummaryForUser(userId) {
       .lean(),
     workspaceIds.length
       ? WorkspaceMember.distinct("user", { workspace: { $in: workspaceIds }, status: "active" })
-      : Promise.resolve([])
+      : Promise.resolve([]),
+    projectIds.length ? ProjectMember.distinct("user", { project: { $in: projectIds } }) : Promise.resolve([]),
+    projectIds.length ? Project.distinct("owner", { _id: { $in: projectIds } }) : Promise.resolve([])
   ]);
 
   const teamMemberIds = [...new Set([
     String(userId),
     ...ownedWorkspaces.map((workspace) => workspace.owner ? String(workspace.owner) : null),
-    ...workspaceMemberIds.map(String)
+    ...workspaceMemberIds.map(String),
+    ...projectMemberIds.map(String),
+    ...projectOwnerIds.map(String)
   ].filter(Boolean))];
   const teamMembers = await User.find({ _id: { $in: teamMemberIds } })
     .select("_id name avatar")
@@ -394,6 +449,7 @@ export async function getDashboardSummaryForUser(userId) {
     archivedProjects,
     taskCount,
     openTaskCount,
+    taskStatusCounts: Object.fromEntries(taskStatusCounts.map((entry) => [entry._id, entry.count])),
     deploymentCount,
     latestDeploymentAt: latestDeployment?.createdAt || null,
     storageBytes: storageAgg[0]?.totalBytes || 0,

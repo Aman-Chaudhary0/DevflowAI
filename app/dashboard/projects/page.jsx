@@ -11,7 +11,6 @@ import {
   Search,
   Settings,
   Share2,
-  Star,
   Trash2
 } from "lucide-react";
 import {
@@ -46,6 +45,7 @@ export default function ProjectsPage() {
   const [deleteDialog, setDeleteDialog] = useState(null);
   const [selected, setSelected] = useState([]);
   const [projects, setProjects] = useState([]);
+  const [projectProgress, setProjectProgress] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [pendingAction, setPendingAction] = useState(null);
@@ -57,6 +57,21 @@ export default function ProjectsPage() {
       const res = await api.projects.list({ page: 1, limit: 100, sortBy: "updatedAt", sortOrder: "desc" });
       const items = res?.data?.projects || res?.projects || [];
       setProjects(items);
+      setProjectProgress(Object.fromEntries(items.map((project) => [project._id, null])));
+      const progressResults = await Promise.allSettled(items.map((project) => api.tasks.list({ projectId: project._id, page: 1, limit: 100 })));
+      const nextProgress = {};
+      progressResults.forEach((result, index) => {
+        if (result.status !== "fulfilled") {
+          nextProgress[items[index]._id] = null;
+          return;
+        }
+        const payload = result.value?.data || result.value || {};
+        const tasks = payload.tasks || [];
+        const total = Number(payload.total ?? tasks.length);
+        const completed = tasks.filter((task) => task.status === "done").length;
+        nextProgress[items[index]._id] = total ? Math.min(100, Math.round((completed / total) * 100)) : 0;
+      });
+      setProjectProgress(nextProgress);
     } catch (err) {
       setError(err.message || "Unable to load projects");
       toast(err.message || "Unable to load projects", "error");
@@ -94,6 +109,17 @@ export default function ProjectsPage() {
 
   function toggleSelect(id) {
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }
+
+  async function shareProject(project) {
+    const projectUrl = `${window.location.origin}/dashboard/projects/${project._id}`;
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard access is unavailable in this browser.");
+      await navigator.clipboard.writeText(projectUrl);
+      toast("Project link copied to clipboard", "success");
+    } catch (err) {
+      toast(err.message || "Could not copy the project link", "error");
+    }
   }
 
   async function mutateProject(projectId, action, successMessage) {
@@ -173,7 +199,7 @@ export default function ProjectsPage() {
       ) : view === "grid" ? (
         <div className="dash-grid-3 project-grid">
           {filtered.map((p) => (
-            <div key={p._id} className="project-card relative">
+            <div key={p._id} className={`project-card relative${menuOpen === p._id ? " project-card-menu-open" : ""}`}>
               <div className="project-card-header">
                 <input type="checkbox" checked={selected.includes(p._id)} onChange={() => toggleSelect(p._id)} className="project-card-select" aria-label={`Select ${p.name || "project"}`} />
                 <div className="project-card-mark" style={{ background: p.settings?.color || "#3b82f6" }}>{(p.name || "P").charAt(0)}</div>
@@ -182,14 +208,13 @@ export default function ProjectsPage() {
                     <StatusBadge status={p.status} />
                 </div>
                 <div className="project-card-menu relative">
-                  <button className="icon-btn" aria-label={`Actions for ${p.name || "project"}`} onClick={(e) => { e.stopPropagation(); setMenuOpen(menuOpen === p._id ? null : p._id); }} type="button"><MoreHorizontal size={16} /></button>
+                  <button className="icon-btn" aria-label={`Actions for ${p.name || "project"}`} aria-haspopup="menu" aria-expanded={menuOpen === p._id} onClick={(e) => { e.stopPropagation(); setMenuOpen(menuOpen === p._id ? null : p._id); }} type="button"><MoreHorizontal size={16} /></button>
                   {menuOpen === p._id ? (
-                    <div className="absolute right-0 top-9 w-40 bg-(--card) border border-(--border) rounded-xl shadow-[0_8px_32px_rgba(0,0,0,0.2)] z-10 overflow-hidden">
-                      {[ ["Star", Star], ["Share", Share2], ["Settings", Settings], [p.status === "archived" ? "Restore" : "Archive", Archive], ["Delete", Trash2] ].map(([label, Icon]) => (
-                        <button key={label} className="sidebar-item rounded-none w-full" onClick={async () => { setMenuOpen(null); if (label === "Delete") setDeleteDialog(p._id); else if (label === "Archive" || label === "Restore") await mutateProject(p._id, label.toLowerCase(), label === "Archive" ? "Project archived" : "Project restored"); else toast(`${label} action`, "success"); }} style={{ color: label === "Delete" ? "var(--danger)" : undefined }} type="button">
-                          <Icon size={15} /><span>{label}</span>
-                        </button>
-                      ))}
+                    <div className="project-actions-menu" role="menu" aria-label={`${p.name || "Project"} actions`}>
+                      <button className="project-actions-menu-item" role="menuitem" onClick={() => { setMenuOpen(null); shareProject(p); }} type="button"><Share2 size={15} /><span>Copy link</span></button>
+                      <Link className="project-actions-menu-item" role="menuitem" href={`/dashboard/projects/${p._id}/settings`} onClick={() => setMenuOpen(null)}><Settings size={15} /><span>Settings</span></Link>
+                      <button className="project-actions-menu-item" role="menuitem" onClick={() => mutateProject(p._id, p.status === "archived" ? "restore" : "archive", p.status === "archived" ? "Project restored" : "Project archived")} type="button"><Archive size={15} /><span>{p.status === "archived" ? "Restore" : "Archive"}</span></button>
+                      <button className="project-actions-menu-item danger" role="menuitem" onClick={() => { setMenuOpen(null); setDeleteDialog(p._id); }} type="button"><Trash2 size={15} /><span>Delete</span></button>
                     </div>
                   ) : null}
                 </div>
@@ -202,9 +227,9 @@ export default function ProjectsPage() {
                 </div>
                 <div className="project-card-progress-label">
                   <span className="muted text-xs">Progress</span>
-                  <span className="text-xs font-bold">{p.status === "archived" ? 100 : 72}%</span>
+                  <span className="text-xs font-bold">{projectProgress[p._id] == null ? "—" : `${projectProgress[p._id]}%`}</span>
                 </div>
-                <ProgressBar value={p.status === "archived" ? 100 : 72} />
+                <ProgressBar value={projectProgress[p._id] ?? 0} />
               </div>
               <div className="project-card-footer">
                 <AvatarGroup members={p.owner ? [{ _id: p.owner._id || p.owner, name: p.owner.name || "Owner", color: "#3b82f6" }] : []} max={3} size={26} />
@@ -212,7 +237,7 @@ export default function ProjectsPage() {
               </div>
               <div className="project-card-actions">
                 <Link className="btn btn-primary" href={`/dashboard/projects/${p._id}`} style={{ flex: 1, minHeight: 34, fontSize: 12 }}>Open</Link>
-                <button className="btn btn-outline" aria-label={`Copy link to ${p.name || "project"}`} title="Copy project link" onClick={() => navigator.clipboard?.writeText(`${window.location.origin}/dashboard/projects/${p._id}`)} style={{ minHeight: 34, padding: "0 12px", fontSize: 12 }} type="button"><Share2 size={13} /></button>
+                <button className="btn btn-outline" aria-label={`Copy link to ${p.name || "project"}`} title="Copy project link" onClick={() => shareProject(p)} style={{ minHeight: 34, padding: "0 12px", fontSize: 12 }} type="button"><Share2 size={13} /></button>
               </div>
             </div>
           ))}

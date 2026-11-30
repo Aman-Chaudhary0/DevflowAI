@@ -7,6 +7,8 @@ import {
   getDashboardSummaryForUser,
   getProjectForUser,
   listProjectsForUser,
+  removeProjectMemberForUser,
+  updateProjectMemberRoleForUser,
   updateProjectForUser
 } from "../services/project.service.js";
 
@@ -40,6 +42,16 @@ export const getProjectActivity = asyncHandler(async (req, res) => {
 export const updateProject = asyncHandler(async (req, res) => {
   const project = await updateProjectForUser(req.user, req.params.projectId, req.body);
   res.status(200).json(new ApiResponse(200, { project }, "Project updated successfully"));
+});
+
+export const updateProjectMemberRole = asyncHandler(async (req, res) => {
+  const member = await updateProjectMemberRoleForUser(req.user, req.params.projectId, req.params.memberId, req.body.role);
+  res.status(200).json(new ApiResponse(200, { member }, "Project member role updated successfully"));
+});
+
+export const removeProjectMember = asyncHandler(async (req, res) => {
+  const result = await removeProjectMemberForUser(req.user, req.params.projectId, req.params.memberId);
+  res.status(200).json(new ApiResponse(200, result, "Project member removed successfully"));
 });
 
 export const archiveProject = asyncHandler(async (req, res) => {

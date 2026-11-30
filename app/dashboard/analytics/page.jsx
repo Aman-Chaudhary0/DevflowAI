@@ -6,13 +6,10 @@ import {
   ArrowUp,
   BarChart3,
   Calendar,
-  ChevronDown,
   Clock,
   Code,
   Download,
-  FileCode,
   GitCommit,
-  Layers,
   Rocket,
   TrendingUp,
   Users,
@@ -21,14 +18,10 @@ import {
 import {
   Avatar,
   FilterBar,
-  MiniBarChart,
   PageHeader,
   ProgressBar,
-  ProgressRing,
-  StatusBadge,
-  toast
+  ProgressRing
 } from "@/components/dashboard-ui";
-import { mockAnalytics } from "@/lib/dashboard-data";
 import { api } from "@/lib/api";
 
 const timeFilters = [
@@ -38,15 +31,74 @@ const timeFilters = [
   { label: "This Year", value: "year" }
 ];
 
-const heatmapDays = Array.from({ length: 35 }, (_, i) => {
-  const day = new Date();
-  day.setDate(day.getDate() - (34 - i));
-  return {
-    date: day.toISOString().split("T")[0],
-    count: Math.floor(Math.random() * 8),
-    day: day.toLocaleDateString("en-US", { weekday: "short" })
+const languageColors = ["#f59e0b", "#3b82f6", "#22c55e", "#8b5cf6", "#06b6d4", "#ec4899", "#ef4444"];
+
+function repositoryPath(project) {
+  const repository = project?.repository || {};
+  if (repository.provider !== "github") return null;
+  let path = repository.name || "";
+  if (repository.url) {
+    try { path = new URL(repository.url).pathname.replace(/^\/+|\/+$/g, "").replace(/\.git$/i, ""); }
+    catch { /* Use the saved repository name when the URL is invalid. */ }
+  }
+  const [owner, name] = String(path).split("/").filter(Boolean);
+  return owner && name ? { owner, name } : null;
+}
+
+function seriesDateKey(entry) {
+  const date = entry?._id;
+  return date && typeof date === "object"
+    ? `${date.year}-${String(date.month).padStart(2, "0")}-${String(date.day).padStart(2, "0")}`
+    : "";
+}
+
+function makeChartBuckets(timeFilter, summary, aiTimeseries) {
+  const { from, to } = getDateRange(timeFilter);
+  const start = new Date(from).getTime();
+  const end = new Date(to).getTime();
+  const bucketCount = timeFilter === "today" ? 1 : timeFilter === "year" ? 12 : 7;
+  const buckets = Array.from({ length: bucketCount }, (_, index) => ({
+    label: "",
+    date: "",
+    tasks: 0,
+    ai: 0,
+    deploys: 0
+  }));
+  const getBucket = (dateValue) => {
+    const parsed = new Date(dateValue);
+    if (!Number.isFinite(parsed.getTime())) return null;
+    parsed.setUTCHours(12, 0, 0, 0);
+    const timestamp = parsed.getTime();
+    const startDay = new Date(start); startDay.setUTCHours(0, 0, 0, 0);
+    const endDay = new Date(end); endDay.setUTCHours(23, 59, 59, 999);
+    if (timestamp < startDay.getTime() || timestamp > endDay.getTime()) return null;
+    const index = Math.min(bucketCount - 1, Math.floor(((timestamp - startDay.getTime()) / Math.max(1, endDay.getTime() - startDay.getTime())) * bucketCount));
+    return buckets[index];
   };
-});
+
+  for (const row of summary?.activityTimeline?.tasks || []) {
+    const bucket = getBucket(`${row.date}T12:00:00Z`);
+    if (bucket) bucket.tasks += Number(row.count) || 0;
+  }
+  for (const row of summary?.activityTimeline?.deployments || []) {
+    const bucket = getBucket(`${row.date}T12:00:00Z`);
+    if (bucket) bucket.deploys += Number(row.count) || 0;
+  }
+  for (const row of aiTimeseries || []) {
+    const key = seriesDateKey(row);
+    if (!key) continue;
+    const bucket = getBucket(`${key}T12:00:00Z`);
+    if (bucket) bucket.ai += Number(row.total) || 0;
+  }
+
+  const duration = Math.max(1, end - start);
+  return buckets.map((bucket, index) => {
+    const date = new Date(start + duration * (index / bucketCount));
+    bucket.date = timeFilter === "today" ? "Today" : date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    bucket.label = date.toLocaleDateString(undefined, { weekday: "short" });
+    return bucket;
+  });
+}
 
 function getDateRange(timeFilter) {
   const now = new Date();
@@ -81,6 +133,7 @@ export default function AnalyticsPage() {
   const [timeFilter, setTimeFilter] = useState("week");
   const [projectFilterVal, setProjectFilterVal] = useState("all");
   const [projects, setProjects] = useState([]);
+  const [projectsLoaded, setProjectsLoaded] = useState(false);
   const [analyticsSummary, setAnalyticsSummary] = useState(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(true);
   const [analyticsError, setAnalyticsError] = useState(false);
@@ -89,6 +142,10 @@ export default function AnalyticsPage() {
   const [aiByTool, setAiByTool] = useState(null);
   const [aiTimeseries, setAiTimeseries] = useState(null);
   const [aiLoading, setAiLoading] = useState(true);
+  const [languages, setLanguages] = useState([]);
+  const [codingActivity, setCodingActivity] = useState({});
+  const [repositoryDataLoading, setRepositoryDataLoading] = useState(true);
+  const [repositoryDataAvailable, setRepositoryDataAvailable] = useState(false);
   const [leaderboard, setLeaderboard] = useState([]);
   const [leaderboardLoading, setLeaderboardLoading] = useState(true);
 
@@ -121,22 +178,16 @@ export default function AnalyticsPage() {
   const loadAIData = useCallback(async (tf, projectId) => {
     setAiLoading(true);
     const { from, to } = getDateRange(tf);
-    try {
-      const [summaryRes, byToolRes, timeseriesRes] = await Promise.all([
+    const responses = await Promise.allSettled([
         api.ai.usage.summary({ from, to, ...(projectId && projectId !== "all" ? { projectId } : {}) }),
         api.ai.usage.byTool({ from, to, ...(projectId && projectId !== "all" ? { projectId } : {}) }),
         api.ai.usage.timeseries({ from, to, interval: "day", ...(projectId && projectId !== "all" ? { projectId } : {}) })
-      ]);
-      setAiSummary(summaryRes.data);
-      setAiByTool(byToolRes.data?.byTool || []);
-      setAiTimeseries(timeseriesRes.data?.timeseries || []);
-    } catch {
-      setAiSummary(null);
-      setAiByTool(null);
-      setAiTimeseries(null);
-    } finally {
-      setAiLoading(false);
-    }
+    ]);
+    const [summaryRes, byToolRes, timeseriesRes] = responses;
+    setAiSummary(summaryRes.status === "fulfilled" ? summaryRes.value.data : null);
+    setAiByTool(byToolRes.status === "fulfilled" ? byToolRes.value.data?.byTool || [] : null);
+    setAiTimeseries(timeseriesRes.status === "fulfilled" ? timeseriesRes.value.data?.timeseries || [] : null);
+    setAiLoading(false);
   }, []);
 
   const loadLeaderboard = useCallback(async (tf, projectId) => {
@@ -156,7 +207,8 @@ export default function AnalyticsPage() {
     let active = true;
     api.projects.list({ page: 1, limit: 100, sortBy: "updatedAt", sortOrder: "desc" })
       .then((response) => { if (active) setProjects(response?.data?.projects || []); })
-      .catch(() => { if (active) setProjects([]); });
+      .catch(() => { if (active) setProjects([]); })
+      .finally(() => { if (active) setProjectsLoaded(true); });
     return () => { active = false; };
   }, []);
 
@@ -166,15 +218,135 @@ export default function AnalyticsPage() {
     loadLeaderboard(timeFilter, projectFilterVal);
   }, [timeFilter, projectFilterVal, loadSummary, loadAIData, loadLeaderboard]);
 
+  useEffect(() => {
+    let active = true;
+    const selectedProjects = projectFilterVal === "all"
+      ? projects
+      : projects.filter((project) => String(project._id) === projectFilterVal);
+    const repositories = selectedProjects.map((project) => ({ project, repository: repositoryPath(project) }))
+      .filter((entry) => entry.repository)
+      .slice(0, 8);
+
+    if (!projectsLoaded) return () => { active = false; };
+    if (!repositories.length) {
+      setLanguages([]);
+      setCodingActivity({});
+      setRepositoryDataAvailable(false);
+      setRepositoryDataLoading(false);
+      return () => { active = false; };
+    }
+
+    setRepositoryDataLoading(true);
+    setRepositoryDataAvailable(false);
+    const to = new Date();
+    const from = new Date(to);
+    from.setUTCDate(from.getUTCDate() - 34);
+    const activityByDate = {};
+    let repositorySourcesAvailable = false;
+
+    Promise.all(repositories.map(async ({ repository }) => {
+      const [languageResult, commitResult] = await Promise.allSettled([
+        api.github.resource(repository.owner, repository.name, "languages"),
+        api.github.resource(repository.owner, repository.name, "commits", {
+          since: from.toISOString(), until: to.toISOString(), perPage: 100, page: 1
+        })
+      ]);
+      if (languageResult.status === "fulfilled" || commitResult.status === "fulfilled") repositorySourcesAvailable = true;
+      const languageRows = languageResult.status === "fulfilled" ? languageResult.value?.data?.languages || {} : {};
+      if (commitResult.status === "fulfilled") {
+        for (const commit of commitResult.value?.data?.commits || []) {
+          const authoredAt = commit.commit?.author?.date || commit.commit?.committer?.date;
+          if (!authoredAt) continue;
+          if (new Date(authoredAt) < from || new Date(authoredAt) > to) continue;
+          const key = new Date(authoredAt).toISOString().slice(0, 10);
+          activityByDate[key] = (activityByDate[key] || 0) + 1;
+        }
+      }
+      return languageRows;
+    })).then((languageSets) => {
+      if (!active) return;
+      const totals = new Map();
+      for (const languageSet of languageSets) {
+        for (const [name, bytes] of Object.entries(languageSet)) {
+          totals.set(name, (totals.get(name) || 0) + (Number(bytes) || 0));
+        }
+      }
+      const totalBytes = [...totals.values()].reduce((sum, bytes) => sum + bytes, 0);
+      setLanguages([...totals.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 6)
+        .map(([name, bytes], index) => ({
+          name,
+          pct: totalBytes ? Math.round((bytes / totalBytes) * 100) : 0,
+          color: languageColors[index % languageColors.length]
+        })));
+      setCodingActivity(activityByDate);
+      setRepositoryDataAvailable(repositorySourcesAvailable);
+    }).catch(() => {
+      if (active) {
+        setLanguages([]);
+        setCodingActivity({});
+        setRepositoryDataAvailable(false);
+      }
+    }).finally(() => {
+      if (active) setRepositoryDataLoading(false);
+    });
+
+    return () => { active = false; };
+  }, [projects, projectsLoaded, projectFilterVal]);
+
   const taskChange = getPeriodChange(analyticsSummary?.tasksCompleted);
   const deploymentChange = getPeriodChange(analyticsSummary?.deployments);
   const projectFilter = projectOptions;
+  const chartBuckets = makeChartBuckets(timeFilter, analyticsSummary, aiTimeseries);
+  const chartMetric = chartView === "ai" ? "ai" : chartView === "deploys" ? "deploys" : "tasks";
+  const chartMax = Math.max(1, ...chartBuckets.map((bucket) => bucket[chartMetric]));
+  const deploymentStats = analyticsSummary?.deploymentStats || {};
+  const codingDays = Array.from({ length: 35 }, (_, index) => {
+    const date = new Date();
+    date.setUTCHours(0, 0, 0, 0);
+    date.setUTCDate(date.getUTCDate() - (34 - index));
+    const key = date.toISOString().slice(0, 10);
+    const count = codingActivity[key] || 0;
+    return { key, count, date: date.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" }) };
+  });
+  const codingMax = Math.max(1, ...codingDays.map((day) => day.count));
+
+  function exportReport() {
+    const projectName = projectFilterVal === "all"
+      ? "All projects"
+      : projects.find((project) => String(project._id) === projectFilterVal)?.name || "Selected project";
+    const rows = [
+      ["Metric", "Value"],
+      ["Project", projectName],
+      ["Time period", timeFilters.find((filter) => filter.value === timeFilter)?.label || timeFilter],
+      ["Generated", new Date().toISOString()],
+      ["Completed tasks", analyticsSummary?.tasksCompleted?.current ?? "Unavailable"],
+      ["GitHub commits", analyticsSummary?.commits?.available ? analyticsSummary.commits.count : "Unavailable"],
+      ["AI requests", aiSummary?.total ?? "Unavailable"],
+      ["AI requests completed", aiSummary?.completed ?? "Unavailable"],
+      ["Deployments", analyticsSummary?.deployments?.current ?? "Unavailable"],
+      ["Successful deployments", deploymentStats.successful ?? 0],
+      ["Failed deployments", deploymentStats.failed ?? 0],
+      ["Average build duration (ms)", deploymentStats.avgBuildDurationMs ?? "Unavailable"],
+      ...languages.map((language) => [`Language: ${language.name}`, `${language.pct}%`])
+    ];
+    const csv = rows.map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `devflow-analytics-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+  }
 
   return (
     <>
       <PageHeader title="Analytics" subtitle="Track your team's performance">
-        <button className="btn btn-outline" onClick={() => toast("Downloading report...", "info")} style={{ minHeight: 36, fontSize: 13 }} type="button">
-          <Download size={15} /> Export Report
+        <button className="btn btn-outline" onClick={exportReport} style={{ minHeight: 36, fontSize: 13 }} type="button" disabled={analyticsLoading && aiLoading}>
+          <Download size={15} /> Export Project Report
         </button>
       </PageHeader>
 
@@ -264,7 +436,7 @@ export default function AnalyticsPage() {
         <div style={{ display: "flex", gap: 4, border: "1px solid var(--border)", borderRadius: 10, padding: 3 }}>
           {[
             { id: "tasks", label: "Tasks", icon: Calendar },
-            { id: "commits", label: "Commits", icon: GitCommit },
+            { id: "ai", label: "AI", icon: Zap },
             { id: "deploys", label: "Deploys", icon: Rocket }
           ].map((v) => (
             <button
@@ -288,36 +460,20 @@ export default function AnalyticsPage() {
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
             <div>
               <p style={{ margin: 0, fontWeight: 700, fontSize: 15 }}>Activity Overview</p>
-              <p className="muted" style={{ margin: "2px 0 0", fontSize: 12 }}>Daily activity trends</p>
+              <p className="muted" style={{ margin: "2px 0 0", fontSize: 12 }}>Task updates, AI requests, and deployments in the selected period</p>
             </div>
           </div>
-          <div style={{ position: "relative", height: 200 }}>
-            <svg width="100%" height="100%" viewBox="0 0 600 200" preserveAspectRatio="none">
-              <defs>
-                <linearGradient id="areaGradient" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="var(--primary)" stopOpacity="0.3" />
-                  <stop offset="100%" stopColor="var(--primary)" stopOpacity="0.02" />
-                </linearGradient>
-              </defs>
-              <path
-                d="M0,150 Q50,120 100,130 T200,80 T300,100 T400,60 T500,90 T600,40 L600,200 L0,200 Z"
-                fill="url(#areaGradient)"
-              />
-              <path
-                d="M0,150 Q50,120 100,130 T200,80 T300,100 T400,60 T500,90 T600,40"
-                fill="none"
-                stroke="var(--primary)"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              {[0, 100, 200, 300, 400, 500, 600].map((x, i) => (
-                <text key={i} x={x} y="195" fill="var(--soft)" fontSize="10" textAnchor="middle">
-                  {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][i]}
-                </text>
-              ))}
-            </svg>
+          <div style={{ height: 200, display: "grid", gridTemplateColumns: `repeat(${chartBuckets.length}, minmax(0, 1fr))`, alignItems: "end", gap: 10, paddingTop: 8 }}>
+            {chartBuckets.map((bucket) => (
+              <div key={`${bucket.date}-${bucket.label}`} title={`${bucket.date}: ${bucket[chartMetric]} ${chartMetric}`} style={{ height: "100%", minWidth: 0, display: "grid", gridTemplateRows: "1fr auto", gap: 8, alignItems: "end" }}>
+                <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
+                  <div style={{ width: "min(32px, 72%)", height: `${bucket[chartMetric] ? Math.max(4, (bucket[chartMetric] / chartMax) * 150) : 0}px`, borderRadius: "6px 6px 2px 2px", background: chartView === "ai" ? "var(--purple)" : chartView === "deploys" ? "var(--success)" : "var(--primary)", opacity: 0.8, transition: "height 200ms ease" }} />
+                </div>
+                <span className="muted" style={{ fontSize: 10, textAlign: "center", whiteSpace: "nowrap" }}>{bucket.date}</span>
+              </div>
+            ))}
           </div>
+          {!analyticsLoading && chartBuckets.every((bucket) => bucket[chartMetric] === 0) && <p className="muted" style={{ margin: 0, fontSize: 12 }}>No activity in this period.</p>}
         </div>
 
         {/* Pie Chart - Language Distribution */}
@@ -331,30 +487,32 @@ export default function AnalyticsPage() {
           <div style={{ display: "flex", alignItems: "center", gap: 24 }}>
             <div style={{ position: "relative", width: 140, height: 140 }}>
               <svg viewBox="0 0 36 36" style={{ transform: "rotate(-90deg)" }}>
-                {/* JavaScript - 42% */}
-                <circle cx="18" cy="18" r="15.9" fill="none" stroke="#f59e0b" strokeWidth="3.8" strokeDasharray="42 58" />
-                {/* TypeScript - 28% */}
-                <circle cx="18" cy="18" r="15.9" fill="none" stroke="#3b82f6" strokeWidth="3.8" strokeDasharray="28 72" strokeDashoffset="-42" />
-                {/* Python - 18% */}
-                <circle cx="18" cy="18" r="15.9" fill="none" stroke="#22c55e" strokeWidth="3.8" strokeDasharray="18 82" strokeDashoffset="-70" />
-                {/* CSS - 12% */}
-                <circle cx="18" cy="18" r="15.9" fill="none" stroke="#8b5cf6" strokeWidth="3.8" strokeDasharray="12 88" strokeDashoffset="-88" />
+                {(() => {
+                  let offset = 0;
+                  return languages.map((language) => {
+                    const segment = <circle key={language.name} cx="18" cy="18" r="15.9" fill="none" stroke={language.color} strokeWidth="3.8" strokeDasharray={`${language.pct} ${100 - language.pct}`} strokeDashoffset={-offset} />;
+                    offset += language.pct;
+                    return segment;
+                  });
+                })()}
               </svg>
               <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center" }}>
                 <div style={{ textAlign: "center" }}>
-                  <p style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>4</p>
+                  <p style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>{languages.length}</p>
                   <p className="muted" style={{ margin: 0, fontSize: 10 }}>Languages</p>
                 </div>
               </div>
             </div>
             <div style={{ display: "grid", gap: 10 }}>
-              {mockAnalytics.languages.map((lang) => (
+              {languages.map((lang) => (
                 <div key={lang.name} style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <div style={{ width: 10, height: 10, borderRadius: 3, background: lang.color }} />
                   <span style={{ fontSize: 13, fontWeight: 600 }}>{lang.name}</span>
                   <span className="muted" style={{ fontSize: 12 }}>{lang.pct}%</span>
                 </div>
               ))}
+              {!repositoryDataLoading && !languages.length && <p className="muted" style={{ margin: 0, fontSize: 12, maxWidth: 180 }}>{repositoryDataAvailable ? "No language data returned for linked repositories." : "Link a GitHub repository to see language data."}</p>}
+              {repositoryDataLoading && <p className="muted" style={{ margin: 0, fontSize: 12 }}>Loading repository languages...</p>}
             </div>
           </div>
         </div>
@@ -388,14 +546,14 @@ export default function AnalyticsPage() {
             </div>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 4 }}>
-            {heatmapDays.map((day, i) => (
+              {codingDays.map((day) => (
               <div
-                key={i}
-                title={`${day.date}: ${day.count} activities`}
+                key={day.key}
+                title={`${day.date}: ${day.count} commits`}
                 style={{
                   aspectRatio: 1,
                   borderRadius: 4,
-                  background: day.count === 0 ? "var(--border)" : `color-mix(in srgb, var(--primary) ${day.count * 20}%, transparent)`,
+                  background: day.count === 0 ? "var(--border)" : `color-mix(in srgb, var(--primary) ${Math.max(20, Math.ceil((day.count / codingMax) * 4) * 25)}%, transparent)`,
                   cursor: "pointer",
                   transition: "transform 150ms ease",
                   transform: "scale(1)"
@@ -403,6 +561,7 @@ export default function AnalyticsPage() {
               />
             ))}
           </div>
+          {!repositoryDataLoading && <p className="muted" style={{ margin: 0, fontSize: 11 }}>{repositoryDataAvailable ? "Commits across linked GitHub repositories · last 35 days" : "Link a GitHub repository to see commit activity."}</p>}
         </div>
 
         {/* Deployment Analytics */}
@@ -413,36 +572,36 @@ export default function AnalyticsPage() {
               <p className="muted" style={{ margin: "2px 0 0", fontSize: 12 }}>Build and deploy metrics</p>
             </div>
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 16 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 16 }}>
             <div style={{ textAlign: "center", padding: 16, border: "1px solid var(--border)", borderRadius: 12 }}>
-              <p style={{ margin: "0 0 4px", fontSize: 28, fontWeight: 800, color: "var(--success)" }}>{mockAnalytics.deployStats.successful}</p>
+              <p style={{ margin: "0 0 4px", fontSize: 28, fontWeight: 800, color: "var(--success)" }}>{analyticsLoading ? "…" : (deploymentStats.successful || 0).toLocaleString()}</p>
               <p className="muted" style={{ margin: 0, fontSize: 12 }}>Successful</p>
             </div>
             <div style={{ textAlign: "center", padding: 16, border: "1px solid var(--border)", borderRadius: 12 }}>
-              <p style={{ margin: "0 0 4px", fontSize: 28, fontWeight: 800, color: "var(--danger)" }}>{mockAnalytics.deployStats.failed}</p>
+              <p style={{ margin: "0 0 4px", fontSize: 28, fontWeight: 800, color: "var(--danger)" }}>{analyticsLoading ? "…" : (deploymentStats.failed || 0).toLocaleString()}</p>
               <p className="muted" style={{ margin: 0, fontSize: 12 }}>Failed</p>
             </div>
             <div style={{ textAlign: "center", padding: 16, border: "1px solid var(--border)", borderRadius: 12 }}>
-              <p style={{ margin: "0 0 4px", fontSize: 28, fontWeight: 800, color: "var(--info)" }}>{mockAnalytics.deployStats.avgBuildTime}</p>
+              <p style={{ margin: "0 0 4px", fontSize: 22, fontWeight: 800, color: "var(--info)" }}>{analyticsLoading ? "…" : deploymentStats.avgBuildDurationMs == null ? "—" : deploymentStats.avgBuildDurationMs >= 60000 ? `${(deploymentStats.avgBuildDurationMs / 60000).toFixed(1)}m` : `${(deploymentStats.avgBuildDurationMs / 1000).toFixed(1)}s`}</p>
               <p className="muted" style={{ margin: 0, fontSize: 12 }}>Avg Build</p>
             </div>
           </div>
           <div style={{ display: "flex", alignItems: "flex-end", gap: 6, height: 100 }}>
-            {mockAnalytics.weeklyDeploys.map((v, i) => {
-              const max = Math.max(...mockAnalytics.weeklyDeploys);
+            {chartBuckets.map((bucket) => {
+              const max = Math.max(1, ...chartBuckets.map((item) => item.deploys));
               return (
-                <div key={i} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
+                <div key={`${bucket.date}-${bucket.label}`} title={`${bucket.date}: ${bucket.deploys} deployments`} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
                   <div
                     style={{
                       width: "100%",
-                      height: `${(v / max) * 80}px`,
-                      background: i === mockAnalytics.weeklyDeploys.length - 1 ? "var(--success)" : "color-mix(in srgb, var(--success) 40%, transparent)",
+                      height: `${bucket.deploys ? Math.max(4, (bucket.deploys / max) * 80) : 0}px`,
+                      background: "color-mix(in srgb, var(--success) 65%, transparent)",
                       borderRadius: "4px 4px 0 0",
                       minHeight: 4,
                       transition: "height 400ms ease"
                     }}
                   />
-                  <span style={{ fontSize: 10, color: "var(--soft)" }}>{["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][i]}</span>
+                  <span style={{ fontSize: 10, color: "var(--soft)" }}>{bucket.date}</span>
                 </div>
               );
             })}

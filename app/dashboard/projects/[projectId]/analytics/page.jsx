@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { AlertTriangle, BarChart3, Download, RefreshCw } from "lucide-react";
-import { PageHeader, StatCard } from "@/components/dashboard-ui";
+import { PageHeader, StatCard, toast } from "@/components/dashboard-ui";
 import { Crumb } from "@/components/workspace-primitives";
 import { api } from "@/lib/api";
 
@@ -147,11 +147,48 @@ export default function ProjectAnalyticsPage() {
 
   const retry = () => setAttempt((value) => value + 1);
 
+  function exportReport() {
+    if (!data) {
+      toast("Analytics data is not ready to export", "warning");
+      return;
+    }
+    const rows = [
+      ["Project analytics report", ""],
+      ["Project", projectName],
+      ["Period", "Last 7 days"],
+      ["Generated", new Date().toISOString()],
+      ["Progress (%)", data.progress],
+      ["Tasks completed", data.tasksCompleted?.done ?? 0],
+      ["Total tasks", data.tasksCompleted?.total ?? 0],
+      ["Commits", data.commits ?? "Unavailable"],
+      ["AI requests", data.aiRequests ?? "Unavailable"],
+      [],
+      ["Daily activity", "Commits", "Tasks", "AI requests"],
+      ...(data.daily || []).map((day) => [`${day.date} (${day.label})`, day.commits ?? "Unavailable", day.tasks ?? 0, day.ai ?? 0])
+    ];
+    const escapeCell = (value) => {
+      let text = String(value ?? "");
+      if (/^[\s]*[=+@\-]/.test(text)) text = `'${text}`;
+      return `"${text.replaceAll('"', '""')}"`;
+    };
+    const csv = `\uFEFF${rows.map((row) => row.map(escapeCell).join(",")).join("\r\n")}`;
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    const filePart = String(projectName).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "project";
+    anchor.href = url;
+    anchor.download = `${filePart}-analytics-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast("Project analytics report downloaded", "success");
+  }
+
   return (
     <div className="project-analytics-page">
       <Crumb items={[{ label: "Dashboard", href: "/dashboard" }, { label: "Projects", href: "/dashboard/projects" }, { label: projectName, href: `/dashboard/projects/${projectId}` }, { label: "Analytics" }]} />
       <PageHeader title="Project Analytics" subtitle="A live view of project progress and activity over the last seven days.">
-        <button className="btn btn-ghost" type="button" onClick={() => window.print()}><Download size={15} /> Export report</button>
+        <button className="btn btn-ghost" type="button" onClick={exportReport} disabled={loading || !data}><Download size={15} /> Export report</button>
         <button className="btn btn-outline" type="button" onClick={retry} disabled={loading}><RefreshCw size={15} /> Refresh</button>
       </PageHeader>
 

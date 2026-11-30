@@ -1,7 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import {
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
   CheckCircle2,
   FileText,
   MessageSquare,
@@ -15,6 +19,12 @@ import { Avatar, PageHeader, StatCard, StatusBadge, toast } from "@/components/d
 import { api } from "@/lib/api";
 import { connectRealtime } from "@/lib/realtime";
 
+function localDateKey(value) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
 export default function TeamDashboardPage() {
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
@@ -23,6 +33,10 @@ export default function TeamDashboardPage() {
   const [members, setMembers] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [activity, setActivity] = useState([]);
+  const [sharedResources, setSharedResources] = useState({ files: [], total: 0, usedBytes: 0 });
+  const [aiRequests, setAiRequests] = useState(null);
+  const [calendarMonth, setCalendarMonth] = useState(() => { const today = new Date(); return new Date(today.getFullYear(), today.getMonth(), 1); });
+  const [selectedCalendarDay, setSelectedCalendarDay] = useState(() => localDateKey(new Date()));
   const workspaceIdRef = useRef(null);
 
   const loadTeamData = useCallback(async () => {
@@ -38,6 +52,8 @@ export default function TeamDashboardPage() {
         setMembers([]);
         setTasks([]);
         setActivity([]);
+        setSharedResources({ files: [], total: 0, usedBytes: 0 });
+        setAiRequests(null);
         setTeam({ name: "Workspace Team", activeMembers: 0, projects: projectItems.length, description: "No accessible project is available to identify the workspace." });
         return;
       }
@@ -47,6 +63,21 @@ export default function TeamDashboardPage() {
         api.tasks.list({ workspaceId, page: 1, limit: 100 }),
         api.tasks.activityWorkspace(workspaceId)
       ]);
+      const now = new Date();
+      const usageFrom = new Date(now);
+      usageFrom.setDate(usageFrom.getDate() - 30);
+      const [resourceResult, usageResult] = await Promise.allSettled([
+        api.files.listWorkspace({ page: 1, limit: 50 }),
+        api.ai.usage.summary({ from: usageFrom.toISOString(), to: now.toISOString() })
+      ]);
+      const resourceResponse = resourceResult.status === "fulfilled" ? resourceResult.value?.data || resourceResult.value : {};
+      const usageResponse = usageResult.status === "fulfilled" ? usageResult.value?.data || usageResult.value : null;
+      setSharedResources({
+        files: resourceResponse.files || [],
+        total: resourceResponse.total ?? resourceResponse.files?.length ?? 0,
+        usedBytes: resourceResponse.storage?.usedBytes || 0
+      });
+      setAiRequests(typeof usageResponse?.total === "number" ? usageResponse.total : null);
       const memberItems = membersRes?.data?.members || membersRes?.members || [];
       const taskItems = tasksRes?.data?.tasks || tasksRes?.tasks || [];
       const activityItems = activityRes?.data?.activity || activityRes?.activity || [];
@@ -125,6 +156,16 @@ export default function TeamDashboardPage() {
     completedTasks: tasks.filter((task) => task.status === "done").length,
     openTasks: tasks.filter((task) => task.status !== "done").length
   };
+  const monthStart = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth(), 1);
+  const calendarGridStart = new Date(monthStart);
+  calendarGridStart.setDate(monthStart.getDate() - monthStart.getDay());
+  const calendarDays = Array.from({ length: 42 }, (_, index) => {
+    const date = new Date(calendarGridStart);
+    date.setDate(calendarGridStart.getDate() + index);
+    const key = localDateKey(date);
+    return { date, key, inMonth: date.getMonth() === calendarMonth.getMonth(), tasks: tasks.filter((task) => task.dueDate && localDateKey(task.dueDate) === key && task.status !== "done") };
+  });
+  const selectedDayTasks = tasks.filter((task) => task.dueDate && localDateKey(task.dueDate) === selectedCalendarDay && task.status !== "done");
 
   if (loading) {
     return (
@@ -156,12 +197,12 @@ export default function TeamDashboardPage() {
     <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
       <PageHeader title="Team Dashboard">
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <button className="btn btn-outline" onClick={() => toast("Team chat is not connected to a backend yet", "info")} style={{ minHeight: 38, fontSize: 13 }} type="button">
+          <Link className="btn btn-outline" href="/dashboard/team/chat" style={{ minHeight: 38, fontSize: 13 }}>
             <MessageSquare size={15} /> Team Chat
-          </button>
-          <button className="btn btn-outline" onClick={() => window.location.assign("/dashboard/team/members?invite=1")} style={{ minHeight: 38, fontSize: 13 }} type="button">
+          </Link>
+          <Link className="btn btn-outline" href="/dashboard/team/members?invite=1" style={{ minHeight: 38, fontSize: 13 }}>
             <Plus size={15} /> Invite Member
-          </button>
+          </Link>
         </div>
       </PageHeader>
 
@@ -187,7 +228,7 @@ export default function TeamDashboardPage() {
         <StatCard label="Members" value={team.activeMembers} icon={Users} iconBg="color-mix(in srgb, var(--primary) 15%, transparent)" />
         <StatCard label="Completed Tasks" value={stats.completedTasks} icon={CheckCircle2} iconBg="color-mix(in srgb, var(--success) 15%, transparent)" delta="live sync" trend="up" />
         <StatCard label="Open Tasks" value={stats.openTasks} icon={FileText} iconBg="color-mix(in srgb, var(--warning) 15%, transparent)" delta="workspace" trend="up" />
-        <StatCard label="AI Requests" value="—" icon={Wand2} iconBg="color-mix(in srgb, var(--purple) 15%, transparent)" delta="not tracked by current API" trend="neutral" />
+        <StatCard label="My AI Requests" value={aiRequests ?? "—"} icon={Wand2} iconBg="color-mix(in srgb, var(--purple) 15%, transparent)" delta="last 30 days" trend="neutral" />
       </div>
 
       <div className="dash-grid-2">
@@ -223,7 +264,7 @@ export default function TeamDashboardPage() {
                     <span className="muted" style={{ fontSize: 11 }}>{member.lastActive}</span>
                   </div>
                 </div>
-                <button className="btn btn-ghost" onClick={() => toast("Direct messaging is not connected to a backend", "info")} style={{ minHeight: 32, padding: "0 10px", fontSize: 12 }} type="button">Message</button>
+                {member.email ? <a className="btn btn-ghost" href={`mailto:${encodeURIComponent(member.email)}?subject=${encodeURIComponent(`Message about ${team.name}`)}`} style={{ minHeight: 32, padding: "0 10px", fontSize: 12, textDecoration: "none" }}>Message</a> : <button className="btn btn-ghost" disabled title="This member has no email address" style={{ minHeight: 32, padding: "0 10px", fontSize: 12 }} type="button">Message</button>}
               </div>
             ))}
           </div>
@@ -275,14 +316,29 @@ export default function TeamDashboardPage() {
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-          <div className="stat-card" style={{ gap: 14 }}>
-            <p style={{ margin: 0, fontWeight: 700, fontSize: 15 }}>Shared Resources</p>
-            <p className="muted" style={{ margin: 0, fontSize: 13 }}>Workspace resource summaries are not available from the current API.</p>
+          <div className="stat-card team-shared-resources" style={{ gap: 14 }}>
+            <div className="team-shared-heading"><div><FileText size={17} /><p>Shared Resources</p></div><span className="muted">{sharedResources.total} files</span></div>
+            <p className="muted team-shared-usage">{(sharedResources.usedBytes / (1024 * 1024)).toFixed(1)} MB stored across your workspace</p>
+            {sharedResources.files.length ? <div className="team-shared-list">{sharedResources.files.slice(0, 5).map((file) => {
+              const projectId = file.project?._id || file.project;
+              return <Link className="team-shared-item" href={projectId ? `/dashboard/projects/${projectId}/files` : "/dashboard/files"} key={file._id}><FileText size={15} /><span><strong>{file.originalName || file.name || "Untitled file"}</strong><small>{file.project?.name || "Workspace file"}</small></span><ChevronRight size={14} /></Link>;
+            })}</div> : <p className="muted team-shared-empty">No shared files have been uploaded yet.</p>}
+            <Link className="btn btn-outline team-shared-link" href="/dashboard/files">Browse shared files</Link>
           </div>
 
-          <div className="stat-card" style={{ gap: 14 }}>
-            <p style={{ margin: 0, fontWeight: 700, fontSize: 15 }}>Team Calendar</p>
-            <p className="muted" style={{ margin: 0, fontSize: 13 }}>Calendar events are not backed by a current API.</p>
+          <div className="stat-card team-calendar-card" id="calendar">
+            <div className="team-calendar-heading"><div><CalendarDays size={17} /><p>Team Calendar</p></div><div><button className="icon-btn" type="button" aria-label="Previous month" onClick={() => { const next = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1); setCalendarMonth(next); setSelectedCalendarDay(localDateKey(next)); }}><ChevronLeft size={15} /></button><strong>{calendarMonth.toLocaleDateString(undefined, { month: "long", year: "numeric" })}</strong><button className="icon-btn" type="button" aria-label="Next month" onClick={() => { const next = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 1); setCalendarMonth(next); setSelectedCalendarDay(localDateKey(next)); }}><ChevronRight size={15} /></button></div></div>
+            <div className="team-calendar-grid" role="grid" aria-label="Task due dates calendar">
+              {["S", "M", "T", "W", "T", "F", "S"].map((day, index) => <span className="team-calendar-weekday" key={`${day}-${index}`}>{day}</span>)}
+              {calendarDays.map(({ date, key, inMonth, tasks: dueTasks }) => <button className={`team-calendar-day${inMonth ? "" : " outside"}${selectedCalendarDay === key ? " selected" : ""}${dueTasks.length ? " has-tasks" : ""}`} key={key} type="button" onClick={() => setSelectedCalendarDay(key)} aria-label={`${date.toLocaleDateString()}, ${dueTasks.length} upcoming tasks`} aria-pressed={selectedCalendarDay === key}>{date.getDate()}{dueTasks.length ? <i>{dueTasks.length}</i> : null}</button>)}
+            </div>
+            <div className="team-calendar-events">
+              <div className="team-calendar-events-heading"><strong>{new Date(`${selectedCalendarDay}T12:00:00`).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}</strong><Link href="/dashboard/tasks">All tasks</Link></div>
+              {selectedDayTasks.length ? selectedDayTasks.map((task) => {
+                const projectId = task.project?._id || task.project;
+                return <Link className="team-calendar-event" key={task._id} href={projectId ? `/dashboard/projects/${projectId}/tasks` : "/dashboard/tasks"}><span /><span><strong>{task.title}</strong><small>{task.project?.name || "Workspace task"}</small></span><ChevronRight size={14} /></Link>;
+              }) : <p className="muted team-calendar-empty">No task deadlines on this day.</p>}
+            </div>
           </div>
         </div>
       </div>

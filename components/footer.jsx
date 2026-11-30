@@ -1,9 +1,6 @@
-"use client";
-
 import Link from "next/link";
-import { Github, Linkedin, Mail, Send, Twitter } from "lucide-react";
+import { Github, Linkedin, Mail, Twitter } from "lucide-react";
 import { footerGroups } from "@/lib/data";
-import { toast } from "@/components/dashboard-ui";
 
 const socials = [
   { Icon: Github, label: "GitHub", href: "https://github.com/Aman-Chaudhary0" },
@@ -26,7 +23,7 @@ const footerLinks = {
   Security: "/privacy"
 };
 
-// Footer is a component that renders the footer section of the website, including the company logo, description, social media links, footer navigation groups, newsletter subscription form, and copyright information.  
+// Shared site footer with product, resource, company, and legal navigation.
 export function Footer({ email }) {
   const socialLinks = [
     ...socials,
@@ -70,16 +67,9 @@ export function Footer({ email }) {
         ))}
 
         <div className="stack">
-          <h3 className="h3">Newsletter</h3>
-          <p className="muted">Monthly product notes, AI workflow ideas, and launch checklists.</p>
-          <form className="row gap-2" onSubmit={(e) => { e.preventDefault(); toast("Subscribed to newsletter", "success"); }}>
-            <input aria-label="Email address" className="input" placeholder="you@company.com" />
-            <button aria-label="Subscribe" className="icon-btn" type="submit"><Send size={18} /></button>
-          </form>
-          <div className="row wrap gap-3.5">
-            <Link className="soft" href="/privacy">Privacy</Link>
-            <Link className="soft" href="/terms">Terms</Link>
-          </div>
+          <h3 className="h3">Legal</h3>
+          <Link className="muted" href="/privacy">Privacy</Link>
+          <Link className="muted" href="/terms">Terms</Link>
         </div>
       </div>
 

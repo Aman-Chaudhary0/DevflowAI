@@ -90,12 +90,52 @@ export default function ProjectActivityPage() {
   const visibleGroups = ["Today", "Yesterday", "Earlier"].map((label) => ({ label, items: filterItems(grouped[label] || []) }));
   const hasResults = visibleGroups.some(({ items }) => items.length > 0);
 
+  const exportRows = visibleGroups.flatMap(({ items }) => items);
+  const safeFilePart = String(projectName || "project").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "project";
+
+  function exportCsv() {
+    const columns = ["Project", "Type", "Activity", "Actor", "Date"];
+    const csvEscape = (value) => {
+      let text = String(value ?? "");
+      if (/^[\s]*[=+@\-]/.test(text)) text = `'${text}`;
+      return `"${text.replaceAll('"', '""')}"`;
+    };
+    const rows = exportRows.map((row) => [projectName, row.type, row.title, row.user, row.occurredAt ? new Date(row.occurredAt).toISOString() : ""]);
+    const csv = `\uFEFF${[columns, ...rows].map((row) => row.map(csvEscape).join(",")).join("\r\n")}`;
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${safeFilePart}-activity.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast(`CSV exported (${exportRows.length} activities)`, "success");
+  }
+
+  function exportPdf() {
+    const printWindow = window.open("", "_blank", "width=900,height=700");
+    if (!printWindow) {
+      toast("Allow pop-ups to export this activity report as PDF", "error");
+      return;
+    }
+    const htmlEscape = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
+    const tableRows = exportRows.map((row) => `<tr><td>${htmlEscape(row.type)}</td><td>${htmlEscape(row.title)}</td><td>${htmlEscape(row.user)}</td><td>${htmlEscape(row.occurredAt ? new Date(row.occurredAt).toLocaleString() : "")}</td></tr>`).join("");
+    printWindow.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${htmlEscape(projectName)} activity</title><style>
+      body{font:14px/1.5 Arial,sans-serif;color:#202124;margin:32px}h1{font-size:24px;margin:0 0 4px}p{color:#5f6368;margin:0 0 22px}table{border-collapse:collapse;width:100%;font-size:12px}th,td{padding:9px 10px;border:1px solid #dadce0;text-align:left;vertical-align:top}th{background:#f1f3f4;font-weight:700}td:nth-child(2){width:48%}@media print{body{margin:14mm}tr{break-inside:avoid}thead{display:table-header-group}}
+      </style></head><body><h1>${htmlEscape(projectName)} activity</h1><p>${exportRows.length} activities · Exported ${htmlEscape(new Date().toLocaleString())}</p><table><thead><tr><th>Type</th><th>Activity</th><th>Actor</th><th>Date</th></tr></thead><tbody>${tableRows || '<tr><td colspan="4">No activities match the current filters.</td></tr>'}</tbody></table></body></html>`);
+    printWindow.document.close();
+    printWindow.focus();
+    window.setTimeout(() => printWindow.print(), 300);
+    toast("Choose Save as PDF in the print dialog", "success");
+  }
+
   return (
     <>
       <Crumb items={[{ label: "Dashboard", href: "/dashboard" }, { label: "Projects", href: "/dashboard/projects" }, { label: projectName, href: `/dashboard/projects/${projectId}` }, { label: "Activity" }]} />
       <PageHeader title="Activity" subtitle="Full project history">
-        <button className="btn btn-outline" onClick={() => toast("Exported as CSV", "success")} style={{ minHeight: 38, fontSize: 13 }} type="button"><Download size={16} /> Export CSV</button>
-        <button className="btn btn-outline" onClick={() => toast("Exported as PDF", "success")} style={{ minHeight: 38, fontSize: 13 }} type="button"><Download size={16} /> Export PDF</button>
+        <button className="btn btn-outline" onClick={exportCsv} style={{ minHeight: 38, fontSize: 13 }} type="button"><Download size={16} /> Export CSV</button>
+        <button className="btn btn-outline" onClick={exportPdf} style={{ minHeight: 38, fontSize: 13 }} type="button"><Download size={16} /> Export PDF</button>
       </PageHeader>
 
       {/* Stats */}

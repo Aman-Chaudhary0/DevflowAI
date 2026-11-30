@@ -11,6 +11,7 @@ import {
   listTaskCommentsForUser,
   listTasksForUser,
   listWorkspaceMembersForUser,
+  updateWorkspaceMemberRoleForUser,
   updateTaskForUser
 } from "../services/task.service.js";
 import Activity from "../models/Activity.js";
@@ -158,6 +159,11 @@ export const createTaskComment = asyncHandler(async (req, res) => {
 export const listWorkspaceMembers = asyncHandler(async (req, res) => {
   const members = await listWorkspaceMembersForUser(req.user, req.params.workspaceId);
   res.status(200).json(new ApiResponse(200, { members }, "Workspace members fetched successfully"));
+});
+
+export const updateWorkspaceMemberRole = asyncHandler(async (req, res) => {
+  const member = await updateWorkspaceMemberRoleForUser(req.user, req.params.workspaceId, req.params.memberId, req.body.role);
+  res.status(200).json(new ApiResponse(200, { member }, "Workspace member role updated successfully"));
 });
 
 export const listProjectMembers = asyncHandler(async (req, res) => {

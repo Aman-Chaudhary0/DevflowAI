@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Activity,
   BarChart3,
   Bell,
   Bot,
+  CalendarDays,
   ChevronLeft,
   ChevronRight,
   Code2,
@@ -17,10 +18,12 @@ import {
   FolderOpen,
   Globe,
   Github,
+  HelpCircle,
   History,
   LayoutDashboard,
   LogOut,
   Plus,
+  Play,
   Rocket,
   Search,
   MessageSquare,
@@ -41,22 +44,28 @@ import { connectRealtime, disconnectRealtime } from "@/lib/realtime";
 const globalNav = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/dashboard/projects", label: "Projects", icon: FolderOpen, badge: 6 },
+  { href: "/dashboard/team", label: "Team", icon: Users },
   { href: "/dashboard/analytics", label: "Analytics", icon: BarChart3 },
   { href: "/dashboard/ai", label: "AI Assistant", icon: Bot },
   { href: "/dashboard/tasks", label: "Tasks", icon: Workflow, badge: 8 },
   { href: "/dashboard/workflows", label: "Workflows", icon: Workflow, badge: 2 },
   { href: "/dashboard/files", label: "Files", icon: FileText },
+  { href: "/dashboard/editor", label: "Editor", icon: Code2 },
   { href: "/dashboard/github", label: "GitHub", icon: Github },
+  { href: "/dashboard/feedback", label: "Feedback", icon: MessageSquare },
   { href: "/dashboard/notifications", label: "Notifications", icon: Bell, badge: 3 }
 ];
 
 const bottomNav = [
+  { href: "/dashboard/help", label: "Help", icon: HelpCircle },
   { href: "/dashboard/profile", label: "Profile", icon: Users },
   { href: "/dashboard/settings", label: "Settings", icon: Settings }
 ];
 
 const projectNav = [
   { label: "Overview", icon: LayoutDashboard, segment: "" },
+  { label: "Analytics", icon: BarChart3, segment: "analytics" },
+  { label: "Tasks", icon: Workflow, segment: "tasks" },
   { label: "Files", icon: FolderOpen, segment: "files" },
   { label: "Docs", icon: FileText, segment: "docs" },
   { label: "Team", icon: Users, segment: "team" },
@@ -76,6 +85,12 @@ const aiNav = [
   { label: "AI History", href: "/dashboard/ai/history", icon: History }
 ];
 
+const editorNav = [
+  { label: "Editor", href: "/dashboard/editor", icon: Code2 },
+  { label: "Snippets", href: "/dashboard/editor/snippets", icon: FileText },
+  { label: "Playground", href: "/dashboard/editor/playground", icon: Play }
+];
+
 const githubNav = [
   { label: "Repositories", href: "/dashboard/github/repositories", icon: Github },
   { label: "Pull Requests", href: "/dashboard/github/pull-requests", icon: Github },
@@ -89,6 +104,13 @@ const deploymentNav = [
   { label: "Deployments", href: "/dashboard/deployments", icon: Rocket },
   { label: "Domains", href: "/dashboard/deployments/domains", icon: Globe },
   { label: "Workflows", href: "/dashboard/workflows", icon: Workflow }
+];
+
+const teamNav = [
+  { label: "Overview", href: "/dashboard/team", icon: Users },
+  { label: "Members", href: "/dashboard/team/members", icon: Users },
+  { label: "Team Chat", href: "/dashboard/team/chat", icon: MessageSquare },
+  { label: "Calendar", href: "/dashboard/team#calendar", icon: CalendarDays }
 ];
 
 export default function DashboardLayout({ children }) {
@@ -105,12 +127,89 @@ export default function DashboardLayout({ children }) {
   const [notifOpen, setNotifOpen] = useState(false);
   const [authStatus, setAuthStatus] = useState("checking");
   const [notifications, setNotifications] = useState([]);
+  const [dashboardSearch, setDashboardSearch] = useState("");
+  const [dashboardSearchResults, setDashboardSearchResults] = useState([]);
+  const [dashboardSearchLoading, setDashboardSearchLoading] = useState(false);
+  const [dashboardSearchOpen, setDashboardSearchOpen] = useState(false);
+  const dashboardSearchInput = useRef(null);
 
   const projectId = params?.projectId;
   const unread = notifications.filter((n) => !n.readAt).length;
   const showAiNav = pathname.startsWith("/dashboard/ai");
+  const showTeamNav = pathname.startsWith("/dashboard/team");
+  const showEditorNav = pathname.startsWith("/dashboard/editor");
   const showGithubNav = pathname.startsWith("/dashboard/github");
   const showDeploymentNav = pathname.startsWith("/dashboard/deployments") || pathname.startsWith("/dashboard/workflows");
+
+  useEffect(() => {
+    function handleSearchShortcut(event) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        dashboardSearchInput.current?.focus();
+      }
+    }
+    window.addEventListener("keydown", handleSearchShortcut);
+    return () => window.removeEventListener("keydown", handleSearchShortcut);
+  }, []);
+
+  useEffect(() => {
+    const term = dashboardSearch.trim().slice(0, 100);
+    if (authStatus !== "authenticated" || !term) {
+      setDashboardSearchResults([]);
+      setDashboardSearchLoading(false);
+      return undefined;
+    }
+
+    let active = true;
+    const safeTerm = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    setDashboardSearchLoading(true);
+    const timer = setTimeout(async () => {
+      const responses = await Promise.allSettled([
+        api.projects.list({ search: safeTerm, limit: 4 }),
+        api.tasks.list({ search: safeTerm, limit: 4 }),
+        api.files.listWorkspace({ search: safeTerm, limit: 4 }),
+        api.ai.conversations(term)
+      ]);
+      if (!active) return;
+
+      const results = [];
+      const [projects, tasks, files, conversations] = responses;
+      if (projects.status === "fulfilled") {
+        (projects.value?.data?.projects || []).forEach((project) => results.push({
+          id: `project-${project._id}`, type: "Project", title: project.name,
+          href: `/dashboard/projects/${encodeURIComponent(project._id)}`
+        }));
+      }
+      if (tasks.status === "fulfilled") {
+        (tasks.value?.data?.tasks || []).forEach((task) => results.push({
+          id: `task-${task._id}`, type: "Task", title: task.title,
+          href: "/dashboard/tasks"
+        }));
+      }
+      if (files.status === "fulfilled") {
+        (files.value?.data?.files || []).forEach((file) => results.push({
+          id: `file-${file._id}`, type: "File", title: file.name || file.originalName,
+          href: file.project?._id
+            ? `/dashboard/projects/${encodeURIComponent(file.project.slug || file.project._id)}/files`
+            : "/dashboard/files"
+        }));
+      }
+      if (conversations.status === "fulfilled") {
+        (conversations.value?.data?.conversations || []).forEach((conversation) => results.push({
+          id: `conversation-${conversation._id}`, type: "AI conversation",
+          title: conversation.title || "AI conversation",
+          href: `/dashboard/ai/chat?conversation=${encodeURIComponent(conversation._id)}`
+        }));
+      }
+      setDashboardSearchResults(results.slice(0, 7));
+      setDashboardSearchLoading(false);
+    }, 250);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [dashboardSearch, authStatus]);
 
   useEffect(() => {
     let ignore = false;
@@ -248,12 +347,49 @@ export default function DashboardLayout({ children }) {
         {!isCollapsed ? <span className="sidebar-section">Main</span> : null}
 
         {globalNav.map(({ href, label, icon: Icon, badge }) => (
-          <Link className={`sidebar-item ${isActive(href) ? "active" : ""}`} href={href} key={href} title={isCollapsed ? label : undefined} onClick={mobile ? () => setMobileOpen(false) : undefined}>
+          <Link className={`sidebar-item ${(href === "/dashboard/editor" ? pathname === href : isActive(href)) ? "active" : ""}`} href={href} key={href} title={isCollapsed ? label : undefined} onClick={mobile ? () => setMobileOpen(false) : undefined}>
             <Icon size={18} className="shrink-0" />
             {!isCollapsed ? <span className="sidebar-label">{label}</span> : null}
             {!isCollapsed && badge ? <span className="sidebar-badge">{badge}</span> : null}
           </Link>
         ))}
+
+        {user?.role === "admin" ? (
+          <>
+            <div className="sidebar-divider" />
+            {!isCollapsed ? <span className="sidebar-section">Administration</span> : null}
+            <Link className="sidebar-item" href="/admin" title={isCollapsed ? "Administration" : undefined} onClick={mobile ? () => setMobileOpen(false) : undefined}>
+              <ShieldCheck size={18} className="shrink-0" />
+              {!isCollapsed ? <span className="sidebar-label">Administration</span> : null}
+            </Link>
+          </>
+        ) : null}
+
+        {showEditorNav ? (
+          <>
+            <div className="sidebar-divider" />
+            {!isCollapsed ? <span className="sidebar-section">Editor</span> : null}
+            {editorNav.map(({ label, href, icon: Icon }) => (
+              <Link className={`sidebar-item ${pathname === href ? "active" : ""}`} href={href} key={href} title={isCollapsed ? label : undefined} onClick={mobile ? () => setMobileOpen(false) : undefined}>
+                <Icon size={18} className="shrink-0" />
+                {!isCollapsed ? <span className="sidebar-label">{label}</span> : null}
+              </Link>
+            ))}
+          </>
+        ) : null}
+
+        {showTeamNav ? (
+          <>
+            <div className="sidebar-divider" />
+            {!isCollapsed ? <span className="sidebar-section">Team</span> : null}
+            {teamNav.map(({ label, href, icon: Icon }) => (
+              <Link className={`sidebar-item ${pathname === href ? "active" : ""}`} href={href} key={href} title={isCollapsed ? label : undefined} onClick={mobile ? () => setMobileOpen(false) : undefined}>
+                <Icon size={18} className="shrink-0" />
+                {!isCollapsed ? <span className="sidebar-label">{label}</span> : null}
+              </Link>
+            ))}
+          </>
+        ) : null}
 
         {projectId ? (
           <>
@@ -339,10 +475,58 @@ export default function DashboardLayout({ children }) {
           >
             <Menu size={20} />
           </button>
-          <div className="dash-search">
-            <Search size={16} color="var(--muted)" />
-            <input placeholder="Search anything..." />
+          <div className="dash-search-wrap" onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setDashboardSearchOpen(false);
+          }}>
+            <form className="dash-search" role="search" onSubmit={(event) => event.preventDefault()}>
+              <Search size={16} color="var(--muted)" />
+              <input
+                ref={dashboardSearchInput}
+                value={dashboardSearch}
+                onChange={(event) => setDashboardSearch(event.target.value)}
+                onFocus={() => setDashboardSearchOpen(true)}
+                onKeyDown={(event) => { if (event.key === "Escape") setDashboardSearchOpen(false); }}
+                placeholder="Search anything..."
+                aria-label="Search workspace"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-haspopup="listbox"
+                aria-expanded={dashboardSearchOpen && Boolean(dashboardSearch.trim())}
+                aria-controls="dashboard-navbar-search-results"
+                autoComplete="off"
+                maxLength={100}
+              />
             <kbd>⌘K</kbd>
+            </form>
+            {dashboardSearchOpen && dashboardSearch.trim() && (
+              <div className="dash-search-results" id="dashboard-navbar-search-results" role="listbox" aria-label="Workspace search suggestions">
+                {dashboardSearchLoading ? (
+                  <p className="dash-search-message" role="status">Searching…</p>
+                ) : dashboardSearchResults.length ? (
+                  <>
+                    {dashboardSearchResults.map((result) => (
+                      <Link
+                        className="dash-search-result"
+                        href={result.href}
+                        key={result.id}
+                        role="option"
+                        onClick={() => { setDashboardSearchOpen(false); setDashboardSearch(""); }}
+                      >
+                        <span><strong>{result.title}</strong><small>{result.type}</small></span>
+                        <ChevronRight size={15} />
+                      </Link>
+                    ))}
+                    <Link
+                      className="dash-search-all"
+                      href={`/dashboard/search?q=${encodeURIComponent(dashboardSearch.trim())}`}
+                      onClick={() => { setDashboardSearchOpen(false); setDashboardSearch(""); }}
+                    >View all results for “{dashboardSearch.trim()}”</Link>
+                  </>
+                ) : (
+                  <p className="dash-search-message">No matches found.</p>
+                )}
+              </div>
+            )}
           </div>
         </div>
 

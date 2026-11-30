@@ -28,6 +28,11 @@ export default function MembersPage() {
     [inviteError, setInviteError] = useState(""),
     [inviteLoading, setInviteLoading] = useState(false),
     [busyInvitation, setBusyInvitation] = useState(""),
+    [canManageRoles, setCanManageRoles] = useState(false),
+    [managerRole, setManagerRole] = useState(""),
+    [manageRoles, setManageRoles] = useState(false),
+    [roleDrafts, setRoleDrafts] = useState({}),
+    [savingRole, setSavingRole] = useState(""),
     [recipientToken, setRecipientToken] = useState(""),
     [recipientInvite, setRecipientInvite] = useState(null),
     [recipientError, setRecipientError] = useState(""),
@@ -44,35 +49,46 @@ export default function MembersPage() {
       if (!workspaceId) {
         setMembers([]);
         setInvitations([]);
+        setWorkspaceId("");
+        setCanManageRoles(false);
+        setManagerRole("");
+        setManageRoles(false);
         return;
       }
       setWorkspaceId(String(workspaceId));
-      const [membersResponse, tasksResponse] = await Promise.all([
+      const [membersResponse, currentUserResponse] = await Promise.all([
         api.tasks.members.workspace(workspaceId),
-        api.tasks.list({ workspaceId, page: 1, limit: 100 })
+        api.me().catch(() => null)
       ]);
       const invitesResponse = await api.invitations.listWorkspace(workspaceId).catch((err) => { setInvitationListError(err.message || "Unable to load invitations"); return null; });
       if (invitesResponse) setInvitationListError("");
       setInvitations(invitesResponse?.data?.invitations || []);
       const memberRows = membersResponse?.data?.members || membersResponse?.members || [];
-      const tasks = tasksResponse?.data?.tasks || tasksResponse?.tasks || [];
-      const roleName = { owner: "Admin", admin: "Admin", member: "Developer", viewer: "Viewer" };
-      setMembers(memberRows.map((member, index) => {
+      const currentUserId = String(currentUserResponse?.data?.user?._id || currentUserResponse?.user?._id || "");
+      const currentMembership = memberRows.find((member) => String(member.user?._id || "") === currentUserId);
+      const currentRole = currentMembership?.role || "";
+      setManagerRole(currentRole);
+      setCanManageRoles(["owner", "admin"].includes(currentRole));
+      const normalizedMembers = memberRows.map((member, index) => {
         const userId = String(member.user?._id || "");
         return {
           id: String(member._id),
           userId,
           name: member.user?.name || "Unknown Member",
           email: member.user?.email || "",
-          role: roleName[member.role] || member.role,
+          role: ({ owner: "Owner", admin: "Admin", member: "Member", viewer: "Viewer" })[member.role] || member.role,
+          backendRole: member.role,
           status: member.status || "pending",
           projects: member.projectCount || 0,
-          tasks: tasks.filter((task) => String(task.assignee?._id || task.assignee || "") === userId).length,
+          tasks: member.tasks ?? 0,
+          completedTasks: member.completedTasks ?? 0,
           lastActive: "—",
           joined: member.joinedAt ? new Date(member.joinedAt).toLocaleDateString() : "—",
           color: ["#3b82f6", "#8b5cf6", "#14b8a6", "#ec4899", "#f59e0b"][index % 5]
         };
-      }));
+      });
+      setMembers(normalizedMembers);
+      setRoleDrafts(Object.fromEntries(normalizedMembers.map((member) => [member.id, member.backendRole])));
     } catch (err) {
       setError(err.message || "Unable to load workspace members");
       toast(err.message || "Unable to load workspace members", "error");
@@ -150,6 +166,26 @@ export default function MembersPage() {
     }
   }
 
+  async function saveMemberRole(member) {
+    const nextRole = roleDrafts[member.id];
+    if (!workspaceId || !nextRole || nextRole === member.backendRole || savingRole) return;
+    setSavingRole(member.id);
+    try {
+      await api.tasks.members.updateWorkspaceRole(workspaceId, member.id, nextRole);
+      toast(`${member.name}'s workspace role updated`, "success");
+      await loadMembers();
+    } catch (err) {
+      toast(err.message || "Unable to update workspace role", "error");
+    } finally {
+      setSavingRole("");
+    }
+  }
+
+  function closeRoleManagement() {
+    setRoleDrafts(Object.fromEntries(members.map((member) => [member.id, member.backendRole])));
+    setManageRoles(false);
+  }
+
   useEffect(() => {
     loadMembers();
     const socket = connectRealtime();
@@ -184,13 +220,7 @@ export default function MembersPage() {
         title="Team Members"
         subtitle="Manage workspace members, roles, permissions, and invitations."
       >
-        <button
-          className="btn btn-outline"
-          onClick={() => toast("Role changes are not supported by the current backend", "info")}
-          type="button"
-        >
-          Manage Roles
-        </button>
+        {canManageRoles ? <button className="btn btn-outline" onClick={() => manageRoles ? closeRoleManagement() : setManageRoles(true)} type="button">{manageRoles ? "Done" : "Manage Roles"}</button> : null}
         <button
           className="btn btn-primary"
           onClick={() => { setInviteError(""); setInviteOpen(true); }}
@@ -228,12 +258,13 @@ export default function MembersPage() {
             value={role}
             onChange={(e) => setRole(e.target.value)}
           >
-            {["All", "Admin", "Developer", "Viewer"].map((x) => (
+            {["All", "Owner", "Admin", "Member", "Viewer"].map((x) => (
               <option key={x}>{x}</option>
             ))}
           </select>
         </div>
         <div className="overflow-x-auto">
+          {manageRoles ? <p className="muted text-sm mb-3">Workspace owners can assign admin, member, or viewer roles. Admins can manage member and viewer roles. The owner role is protected.</p> : null}
           <table className="data-table">
             <thead>
               <tr>
@@ -266,22 +297,45 @@ export default function MembersPage() {
                       </span>
                     </button>
                   </td>
-                  <td>{m.role}</td>
+                  <td>
+                    {manageRoles && m.backendRole !== "owner" ? (
+                      <select
+                        className="input"
+                        aria-label={`Role for ${m.name}`}
+                        value={roleDrafts[m.id] || m.backendRole}
+                        onChange={(event) => setRoleDrafts((drafts) => ({ ...drafts, [m.id]: event.target.value }))}
+                      >
+                        {managerRole === "owner" ? <option value="admin">Admin</option> : null}
+                        <option value="member">Member</option>
+                        <option value="viewer">Viewer</option>
+                      </select>
+                    ) : m.role}
+                  </td>
                   <td>
                     <StatusBadge status={m.status} />
                   </td>
                   <td>{m.projects}</td>
-                  <td>{m.tasks}</td>
+                  <td>
+                    <span>{m.tasks}</span>
+                    <small className="block muted">{m.completedTasks} completed</small>
+                  </td>
                   <td>{m.lastActive}</td>
                   <td>{m.joined}</td>
                   <td>
-                    <button
-                      className="btn btn-ghost"
-                      onClick={() => setSelected(m)}
-                      type="button"
-                    >
-                      View
-                    </button>
+                    {manageRoles ? m.backendRole === "owner" ? (
+                      <span className="muted text-sm">Protected</span>
+                    ) : (
+                      <button
+                        className="btn btn-primary"
+                        disabled={savingRole !== "" || roleDrafts[m.id] === m.backendRole}
+                        onClick={() => saveMemberRole(m)}
+                        type="button"
+                      >
+                        {savingRole === m.id ? "Saving…" : "Save role"}
+                      </button>
+                    ) : (
+                      <button className="btn btn-ghost" onClick={() => setSelected(m)} type="button">View</button>
+                    )}
                   </td>
                 </tr>
               ))}

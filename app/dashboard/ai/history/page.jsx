@@ -36,6 +36,9 @@ export default function AiHistoryPage() {
   const [error, setError] = useState("");
   const [deleting, setDeleting] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(null);
+  const [selectedExecution, setSelectedExecution] = useState(null);
+  const [openingExecution, setOpeningExecution] = useState(false);
+  const [duplicatingExecution, setDuplicatingExecution] = useState(null);
   const searchTimer = useRef(null);
 
   const loadHistory = useCallback(async (params = {}) => {
@@ -107,15 +110,24 @@ export default function AiHistoryPage() {
     }
   };
 
-  const handleOpen = (execution) => {
+  const handleOpen = async (execution) => {
     if (execution.tool === "chat" && execution.conversation) {
       router.push(`/dashboard/ai/chat?conversation=${encodeURIComponent(execution.conversation)}`);
-    } else {
-      toast("No saved output is available for this execution", "info");
+      return;
+    }
+    setOpeningExecution(true);
+    try {
+      const response = await api.ai.history.get(execution._id);
+      setSelectedExecution(response?.data?.execution || execution);
+    } catch (err) {
+      toast(err.message || "Unable to open execution details", "error");
+    } finally {
+      setOpeningExecution(false);
     }
   };
 
-  const handleDuplicate = (execution) => {
+  const handleDuplicate = async (execution) => {
+    if (duplicatingExecution) return;
     const toolRoutes = {
       "chat": "/dashboard/ai/chat",
       "code-generator": "/dashboard/ai/code-generator",
@@ -126,11 +138,30 @@ export default function AiHistoryPage() {
       "sql-generator": "/dashboard/ai/sql-generator"
     };
     const route = toolRoutes[execution.tool];
-    if (route) {
+    if (!route) {
+      toast("Tool route unavailable", "error");
+      return;
+    }
+    setDuplicatingExecution(execution._id);
+    try {
+      if (execution.tool === "chat" && execution.conversation) {
+        const response = await api.ai.messages(execution.conversation, { page: 1, limit: 100 });
+        const messages = response?.data?.messages || [];
+        const lastUserMessage = [...messages].reverse().find((message) => message.role === "user");
+        if (lastUserMessage?.content) {
+          router.push(`/dashboard/ai/chat?prompt=${encodeURIComponent(lastUserMessage.content)}`);
+          toast("Last message copied into a new chat", "success");
+          return;
+        }
+      }
       router.push(route);
-      toast("Navigated to tool — re-enter your prompt to run again", "info");
-    } else {
-      toast("Tool route unavailable", "info");
+      toast(execution.tool === "chat"
+        ? "New chat opened. This conversation has no user message to copy."
+        : "Tool opened. Past prompts and source code are not stored in execution history, so enter them again.", "info");
+    } catch (err) {
+      toast(err.message || "Unable to duplicate this execution", "error");
+    } finally {
+      setDuplicatingExecution(null);
     }
   };
 
@@ -144,12 +175,7 @@ export default function AiHistoryPage() {
 
   return (
     <div>
-      <PageHeader title="AI History" subtitle="Search, revisit, and manage past AI executions.">
-        <div className="flex gap-2 flex-wrap">
-          <span className="badge">Executions</span>
-          <span className="badge">Usage</span>
-        </div>
-      </PageHeader>
+      <PageHeader title="AI History" subtitle="Search, revisit, and manage past AI executions." />
 
       <div className="grid grid-cols-4 gap-4 mt-6">
         <StatCard label="Total Requests" value={summary?.total ?? "—"} delta="all time" trend="neutral" />
@@ -248,8 +274,8 @@ export default function AiHistoryPage() {
                     </div>
                   </div>
                   <div className="flex gap-2 flex-wrap">
-                    <button className="btn btn-ghost" onClick={() => handleOpen(ex)} type="button">Open</button>
-                    <button className="btn btn-ghost" onClick={() => handleDuplicate(ex)} type="button">Duplicate</button>
+                    <button className="btn btn-ghost" onClick={() => handleOpen(ex)} disabled={openingExecution} type="button">{openingExecution ? "Opening..." : "Open"}</button>
+                    <button className="btn btn-ghost" onClick={() => handleDuplicate(ex)} disabled={duplicatingExecution === ex._id} type="button">{duplicatingExecution === ex._id ? "Opening..." : "Duplicate"}</button>
                     <button
                       className="btn btn-outline"
                       onClick={() => setConfirmDelete(ex._id)}
@@ -302,6 +328,26 @@ export default function AiHistoryPage() {
           </div>
         )}
       </div>
+      {selectedExecution && (
+        <div className="dialog-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedExecution(null); }}>
+          <section className="dialog" role="dialog" aria-modal="true" aria-labelledby="ai-execution-detail-title" style={{ width: "min(100%, 560px)" }}>
+            <div className="flex items-center justify-between gap-3">
+              <h2 id="ai-execution-detail-title" className="m-0 text-lg">Execution details</h2>
+              <button className="btn btn-ghost" type="button" onClick={() => setSelectedExecution(null)}>Close</button>
+            </div>
+            <p className="muted m-0">{TOOL_LABELS[selectedExecution.tool] || selectedExecution.tool} · {new Date(selectedExecution.createdAt).toLocaleString()}</p>
+            <div className="grid grid-cols-2 gap-3 text-sm">
+              <div className="card p-3"><span className="muted block text-xs">Status</span><strong>{selectedExecution.status}</strong></div>
+              <div className="card p-3"><span className="muted block text-xs">Model</span><strong>{selectedExecution.model || "Not recorded"}</strong></div>
+              <div className="card p-3"><span className="muted block text-xs">Provider</span><strong>{selectedExecution.provider || "Not recorded"}</strong></div>
+              <div className="card p-3"><span className="muted block text-xs">Duration</span><strong>{formatDuration(selectedExecution.requestDurationMs)}</strong></div>
+              <div className="card p-3"><span className="muted block text-xs">Token usage</span><strong>{selectedExecution.usageSource === "provider" ? formatTokens(selectedExecution.totalTokens) : "Not reported"}</strong></div>
+              <div className="card p-3"><span className="muted block text-xs">Execution ID</span><strong className="break-all">{selectedExecution._id}</strong></div>
+            </div>
+            <p className="muted m-0 text-sm">Execution history stores usage and status metadata. Prompts and generated output are not retained here.</p>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

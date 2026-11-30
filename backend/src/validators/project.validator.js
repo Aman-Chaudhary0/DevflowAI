@@ -28,6 +28,19 @@ export const projectParamsSchema = z.object({
   })
 });
 
+export const projectMemberParamsSchema = z.object({
+  params: z.object({
+    projectId: z.string().trim().min(1).regex(/^[a-fA-F0-9]{24}$/, "Invalid project id"),
+    memberId: z.string().trim().min(1).regex(/^[a-fA-F0-9]{24}$/, "Invalid project member id")
+  })
+});
+
+export const updateProjectMemberRoleSchema = z.object({
+  body: z.object({
+    role: z.enum(["admin", "editor", "viewer"])
+  }).strict()
+});
+
 export const createProjectSchema = z.object({
   body: z.object({
     name: z.string().trim().min(2).max(120),

@@ -13,5 +13,5 @@ router.delete("/connection", disconnect);
 router.get("/repositories", validate(githubRepositoriesSchema), repositories);
 router.get("/repositories/by-id/:repositoryId", repositoryById);
 router.post("/sync", sync);
-router.get("/repositories/:owner/:repo/:resource(detail|branches|commits|pulls|issues|releases|contributors|languages)", validate(githubResourceSchema), repositoryResource);
+router.get("/repositories/:owner/:repo/:resource(detail|branches|commits|pulls|pull-files|issues|releases|contributors|languages)", validate(githubResourceSchema), repositoryResource);
 export default router;

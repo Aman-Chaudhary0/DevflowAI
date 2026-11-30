@@ -35,6 +35,24 @@ export default function CreateDeploymentPage() {
         );
         
         setProjects(githubProjects);
+        const requestedProjectId = new URLSearchParams(window.location.search).get("projectId");
+        const requestedProject = githubProjects.find((project) => project._id === requestedProjectId);
+        if (requestedProject) {
+          setFormData((current) => ({ ...current, projectId: requestedProject._id, branch: requestedProject.repository?.defaultBranch || "" }));
+          try {
+            setLoadingBranches(true);
+            const [owner, repoName] = requestedProject.repository.name.split("/");
+            if (owner && repoName) {
+              const branchesResult = await api.github.resource(owner, repoName, "branches");
+              setBranches(branchesResult.branches || []);
+            }
+          } catch (err) {
+            toast(err.message || "Unable to load repository branches", "error");
+            setBranches([]);
+          } finally {
+            setLoadingBranches(false);
+          }
+        }
         if (githubProjects.length === 0) {
           toast("No GitHub repositories found. Connect a GitHub repository to a project first.", "info");
         }

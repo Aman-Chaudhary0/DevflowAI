@@ -16,7 +16,6 @@ export default function BranchesPage() {
     <div>
       <PageHeader title="Branches" subtitle="Browse, compare, and manage Git branches across your repositories.">
         <div className="flex gap-2 flex-wrap">
-          <button className="btn btn-primary" disabled title="Branch creation is not available in this read-only integration" type="button">New Branch</button>
           <button className="btn btn-ghost" onClick={retry} type="button">Refresh</button>
         </div>
       </PageHeader>

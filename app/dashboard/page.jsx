@@ -29,11 +29,7 @@ import {
   StatusBadge,
   toast
 } from "@/components/dashboard-ui";
-import {
-  getGreeting,
-  mockAnalytics,
-  mockUser
-} from "@/lib/dashboard-data";
+import { getGreeting } from "@/lib/dashboard-data";
 import { api } from "@/lib/api";
 
 const quickActions = [
@@ -85,7 +81,6 @@ function formatTaskDueDate(value) {
 
 export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
-  const [chartPeriod, setChartPeriod] = useState("week");
   const [summary, setSummary] = useState(null);
   const [aiUsage, setAiUsage] = useState(null);
   const [aiUsageLoading, setAiUsageLoading] = useState(true);
@@ -109,16 +104,26 @@ export default function DashboardPage() {
 
     async function loadDashboard() {
       try {
-        const [meRes, summaryRes] = await Promise.all([
+        const [meResult, summaryResult] = await Promise.allSettled([
           api.me(),
           api.dashboard.summary()
         ]);
 
         if (ignore) return;
 
-        setUser(meRes?.data?.user || meRes?.user || mockUser);
-        setSummary(summaryRes?.data || summaryRes || null);
-        setError(false);
+        if (meResult.status === "fulfilled") {
+          const meRes = meResult.value;
+          setUser(meRes?.data?.user || meRes?.user || null);
+        }
+        if (summaryResult.status === "fulfilled") {
+          const summaryRes = summaryResult.value;
+          setSummary(summaryRes?.data || summaryRes || null);
+        }
+        const failed = meResult.status === "rejected" || summaryResult.status === "rejected";
+        setError(failed);
+        if (summaryResult.status === "rejected") {
+          toast(summaryResult.reason?.message || "Unable to load dashboard data", "error");
+        }
       } catch (err) {
         if (ignore) return;
         setError(true);
@@ -285,6 +290,14 @@ export default function DashboardPage() {
     ...member,
     color: teamAvatarColors[index % teamAvatarColors.length]
   }));
+  const taskStatusRows = [
+    { label: "To do", status: "todo" },
+    { label: "In progress", status: "in_progress" },
+    { label: "In review", status: "review" },
+    { label: "Blocked", status: "blocked" },
+    { label: "Done", status: "done" }
+  ].map((row) => ({ ...row, count: summary?.taskStatusCounts?.[row.status] ?? 0 }));
+  const maxTaskStatusCount = Math.max(1, ...taskStatusRows.map((row) => row.count));
   const activityFeed = githubStatus?.connected ? githubActivity.slice(0, 5) : [];
   const aiRequestCount = aiUsage?.total ?? 0;
   const aiCompletedCount = aiUsage?.completed ?? 0;
@@ -359,39 +372,26 @@ export default function DashboardPage() {
 
       {/* Charts Row */}
       <div className="dash-grid-2">
-        {/* Productivity Chart */}
+        {/* Task Status */}
         <div className="stat-card gap-4 productivity-card" style={{ gap: 12 }}>
           <div className="flex items-center justify-between productivity-card-header">
             <div>
-              <p className="m-0 font-bold text-[15px]">Productivity</p>
-              <p className="muted mt-0.5 mb-0 text-xs">Tasks completed over time</p>
+              <p className="m-0 font-bold text-[15px]">Task status</p>
+              <p className="muted mt-0.5 mb-0 text-xs">Current tasks by status</p>
             </div>
-            <div className="flex gap-1">
-              {["day", "week", "month"].map((p) => (
-                <button key={p} className={`filter-chip ${chartPeriod === p ? "active" : ""} px-2.5 py-1 text-xs`} onClick={() => setChartPeriod(p)} type="button">
-                  {p.charAt(0).toUpperCase() + p.slice(1)}
-                </button>
-              ))}
-            </div>
+            <span className="badge">{(summary?.taskCount ?? 0).toLocaleString()} total</span>
           </div>
-          <div className="h-30 productivity-chart" style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", columnGap: 12, height: 120, paddingTop: 4 }}>
-            {mockAnalytics.weeklyTasks.map((v, i) => {
-              const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-              const max = Math.max(...mockAnalytics.weeklyTasks);
-              return (
-                <div key={i} className="productivity-chart-column" style={{ minWidth: 0, height: "100%", display: "grid", gridTemplateRows: "1fr 16px", rowGap: 6 }}>
-                  <div className="w-full rounded-sm productivity-bar" style={{ width: "100%", height: `${(v / max) * 90}px`, alignSelf: "end", background: i === 6 ? "var(--primary)" : "color-mix(in srgb, var(--primary) 35%, transparent)", minHeight: 4, transition: "height 400ms ease" }} />
-                  <span className="text-[10px] text-(--soft) productivity-day" style={{ textAlign: "center", lineHeight: "16px" }}>{days[i]}</span>
+          <div className="grid gap-3" aria-label="Task counts by status">
+            {taskStatusRows.map(({ label, status, count }) => (
+              <div key={status} className="grid items-center gap-3" style={{ gridTemplateColumns: "92px minmax(0, 1fr) 36px" }}>
+                <span className="muted text-xs">{label}</span>
+                <div className="rounded-full overflow-hidden" style={{ height: 8, background: "color-mix(in srgb, var(--border) 65%, transparent)" }}>
+                  <div style={{ width: `${count ? Math.max(4, (count / maxTaskStatusCount) * 100) : 0}%`, height: "100%", borderRadius: 999, background: status === "done" ? "var(--success)" : status === "blocked" ? "var(--danger)" : "var(--primary)", transition: "width 250ms ease" }} />
                 </div>
-              );
-            })}
-          </div>
-          <div className="flex gap-5 productivity-legend" style={{ marginTop: 2 }}>
-            {[ ["Tasks", "var(--primary)"], ["AI Usage", "var(--purple)"], ["Deploys", "var(--success)"] ].map(([label, color]) => (
-              <span key={label} className="flex items-center gap-1.5 text-xs text-(--muted)">
-                <span className="w-2 h-2 rounded-sm inline-block" style={{ background: color }} />{label}
-              </span>
+                <strong className="text-xs" style={{ textAlign: "right" }}>{count.toLocaleString()}</strong>
+              </div>
             ))}
+            {!loading && (summary?.taskCount ?? 0) === 0 && <p className="muted m-0 text-xs">No tasks to report yet.</p>}
           </div>
         </div>
 

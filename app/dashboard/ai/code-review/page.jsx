@@ -90,6 +90,8 @@ export default function AICodeReviewPage() {
   const [code, setCode] = useState(sampleCode);
   const [uploadedFileName, setUploadedFileName] = useState(null);
   const [githubPrUrl, setGithubPrUrl] = useState("");
+  const [isLoadingPullRequest, setIsLoadingPullRequest] = useState(false);
+  const [githubPrLoaded, setGithubPrLoaded] = useState(false);
   const [isReviewing, setIsReviewing] = useState(false);
   const [reviewComplete, setReviewComplete] = useState(false);
   const [reviewData, setReviewData] = useState(null);
@@ -131,9 +133,49 @@ export default function AICodeReviewPage() {
     }
   };
 
-  const handleGitHubConnect = () => {
-    if (!githubPrUrl.trim()) { toast("Enter a GitHub PR URL first", "warning"); return; }
-    toast("GitHub PR import is not available — paste the code directly from the PR diff", "info");
+  const handleGitHubConnect = async () => {
+    if (isLoadingPullRequest) return;
+    let parsed;
+    try { parsed = new URL(githubPrUrl.trim()); }
+    catch { toast("Enter a valid GitHub pull request URL", "warning"); return; }
+
+    const match = parsed.hostname.toLowerCase() === "github.com"
+      ? parsed.pathname.match(/^\/([^/]+)\/([^/]+)\/pull\/(\d+)\/?$/i)
+      : null;
+    if (!match) {
+      toast("Use a GitHub URL in the format github.com/owner/repository/pull/123", "warning");
+      return;
+    }
+
+    const [, owner, repo, pullNumber] = match;
+    setIsLoadingPullRequest(true);
+    try {
+      const response = await api.github.resource(owner, repo, "pull-files", { pullNumber, page: 1, perPage: 100 });
+      const files = response?.data?.["pull-files"] || [];
+      const maxReviewLength = 15000;
+      let diff = "";
+      for (const file of files) {
+        const section = `// File: ${file.filename} (${file.status || "changed"})\n${file.patch || "[No text diff available for this file.]"}`;
+        const remaining = maxReviewLength - diff.length;
+        if (remaining <= 0) break;
+        diff += `${diff ? "\n\n" : ""}${section.slice(0, remaining)}`;
+      }
+      if (!files.length || !diff.trim()) throw new Error("This pull request has no reviewable text changes.");
+      setCode(`// Pull request: ${owner}/${repo}#${pullNumber}\n// Review input contains GitHub diff hunks.\n\n${diff}`.slice(0, maxReviewLength));
+      setUploadedFileName(`${owner}/${repo}#${pullNumber}`);
+      setGithubPrLoaded(true);
+      setInputMethod("paste");
+      toast(`Loaded ${files.length} changed file${files.length === 1 ? "" : "s"} from the pull request`, "success");
+    } catch (error) {
+      const message = error?.message || "Unable to load pull request changes";
+      if (/connect|authorization|integration/i.test(message)) {
+        toast("Connect GitHub from the GitHub page, then try loading this PR again", "error");
+      } else {
+        toast(message, "error");
+      }
+    } finally {
+      setIsLoadingPullRequest(false);
+    }
   };
 
   const handleDownloadReport = () => {
@@ -276,7 +318,7 @@ export default function AICodeReviewPage() {
               background: "var(--surface)"
             }}>
               <span style={{ fontSize: 13, fontWeight: 600, color: "var(--muted)" }}>
-                {inputMethod === "paste" ? "Paste your code below" : inputMethod === "upload" ? "Upload a code file" : "Connect GitHub PR"}
+                {inputMethod === "paste" ? (githubPrLoaded ? `Reviewing changes from ${uploadedFileName}` : "Paste your code below") : inputMethod === "upload" ? "Upload a code file" : "Connect GitHub PR"}
               </span>
               {inputMethod === "paste" && (
                 <button
@@ -398,13 +440,13 @@ export default function AICodeReviewPage() {
                 </div>
                 <h3 style={{ margin: "0 0 8px", fontSize: 16, fontWeight: 600 }}>Review a GitHub PR</h3>
                 <p style={{ fontSize: 13, color: "var(--muted)", marginBottom: 20, maxWidth: 440, marginInline: "auto" }}>
-                  Enter the PR URL below, then paste the diff or changed files into the Paste Code tab for review. Direct GitHub API import is not available in this tool.
+                  Load the changed files from a GitHub pull request, then review the imported diff with AI.
                 </p>
                 <div style={{ display: "flex", gap: 8, maxWidth: 500, margin: "0 auto" }}>
                   <input
                     type="text"
                     value={githubPrUrl}
-                    onChange={(e) => setGithubPrUrl(e.target.value)}
+                    onChange={(e) => { setGithubPrUrl(e.target.value); setGithubPrLoaded(false); }}
                     placeholder="https://github.com/owner/repo/pull/123"
                     style={{
                       flex: 1,
@@ -418,6 +460,7 @@ export default function AICodeReviewPage() {
                   />
                   <button
                     onClick={handleGitHubConnect}
+                    disabled={isLoadingPullRequest}
                     style={{
                       display: "flex",
                       alignItems: "center",
@@ -426,7 +469,8 @@ export default function AICodeReviewPage() {
                       background: "#24292e",
                       border: "none",
                       borderRadius: 10,
-                      cursor: "pointer",
+                      cursor: isLoadingPullRequest ? "wait" : "pointer",
+                      opacity: isLoadingPullRequest ? 0.7 : 1,
                       fontSize: 14,
                       fontWeight: 600,
                       color: "white",
@@ -434,12 +478,12 @@ export default function AICodeReviewPage() {
                     }}
                     type="button"
                   >
-                    <Github size={16} />
-                    Open PR
+                    {isLoadingPullRequest ? <Loader2 size={16} className="spin" /> : <Github size={16} />}
+                    {isLoadingPullRequest ? "Loading changes..." : githubPrLoaded ? "Reload PR changes" : "Load PR changes"}
                   </button>
                 </div>
                 <p style={{ fontSize: 12, color: "var(--muted)", marginTop: 16 }}>
-                  After opening the PR, copy the diff and switch to &quot;Paste Code&quot; to run the review.
+                  The GitHub connection must have access to the repository. Large pull requests are limited to the first 100 changed files and the first 15,000 characters of diff.
                 </p>
               </div>
             )}

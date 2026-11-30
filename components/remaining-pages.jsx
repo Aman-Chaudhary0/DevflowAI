@@ -6,7 +6,7 @@ import {
   AlertTriangle, ArrowRight, Bot, BookOpen, Check, CheckCircle2,
   ChevronDown, Clipboard, Code2, Copy, Database, Download, FileText,
   FolderKanban, Github, Heart, HelpCircle, KeyRound, Loader2,
-  MessageSquare, Plug, Search, Send, Settings2, ShieldCheck, Sparkles,
+  MessageSquare, Plug, Search, Send, ShieldCheck, Sparkles,
   Terminal, Users, X, Frown, Meh, Smile, ThumbsUp
 } from "lucide-react";
 import {
@@ -32,6 +32,14 @@ export function SQLGenerator() {
   const [result, setResult] = useState(null);
   const [history, setHistory] = useState([]);
   const [confirm, setConfirm] = useState(null);
+  const [sqlOptions, setSqlOptions] = useState({ explain: true, optimize: true, indexes: true, comments: false, parameterized: true });
+  const generationOptions = [
+    ["explain", "Explain query"],
+    ["optimize", "Optimize query"],
+    ["indexes", "Add indexes"],
+    ["comments", "Include comments"],
+    ["parameterized", "Generate safe parameterized query"]
+  ];
 
   const generate = async () => {
     if (!prompt.trim()) return toast("Describe the data you need first.", "warning");
@@ -40,7 +48,8 @@ export function SQLGenerator() {
     setGenerated(false);
     try {
       const schema = sqlTables.filter((table) => selected.includes(table.name)).map((table) => `${table.name}(${table.fields.join(", ")})`).join("\n");
-      const response = await api.ai.tools.generateSQL({ prompt, dialect: database, schema });
+      const instructions = generationOptions.filter(([key]) => sqlOptions[key]).map(([, label]) => label).join(", ");
+      const response = await api.ai.tools.generateSQL({ prompt, dialect: database, schema, instructions });
       setResult(response.data?.result);
       setLoading(false);
       setGenerated(true);
@@ -92,9 +101,6 @@ export function SQLGenerator() {
           <option>SQLite</option>
           <option>SQL Server</option>
         </select>
-        <button className="icon-btn" aria-label="SQL settings">
-          <Settings2 size={17} />
-        </button>
       </PageHeader>
 
       <section className="sql-workspace mt-6">
@@ -159,16 +165,14 @@ export function SQLGenerator() {
             ))}
           </div>
 
-          <div className="options-grid">
-            {[
-              "Explain query",
-              "Optimize query",
-              "Add indexes",
-              "Include comments",
-              "Generate safe parameterized query",
-            ].map((label, i) => (
-              <label key={label} className="check-row">
-                <input type="checkbox" defaultChecked={i !== 3} />
+          <div className="options-grid" role="group" aria-label="SQL generation options">
+            {generationOptions.map(([key, label]) => (
+              <label key={key} className="check-row">
+                <input
+                  type="checkbox"
+                  checked={sqlOptions[key]}
+                  onChange={(event) => setSqlOptions((current) => ({ ...current, [key]: event.target.checked }))}
+                />
                 {label}
               </label>
             ))}

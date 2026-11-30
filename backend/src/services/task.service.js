@@ -97,13 +97,14 @@ async function assertWorkspaceAccess(userId, workspaceId) {
     throw new ApiError(404, "Workspace not found");
   }
 
-  const membership = await WorkspaceMember.findOne({
+  const isOwner = String(workspace.owner) === String(userId);
+  const membership = isOwner ? null : await WorkspaceMember.findOne({
     workspace: workspaceId,
     user: userId,
     status: "active"
   }).lean();
 
-  if (!membership) {
+  if (!isOwner && !membership) {
     throw new ApiError(403, "You do not have access to this workspace");
   }
 
@@ -463,6 +464,16 @@ export async function listWorkspaceMembersForUser(user, workspaceId) {
     { $group: { _id: "$user", count: { $sum: 1 } } }
   ]);
   const projectCountByUser = new Map(projectCounts.map((entry) => [String(entry._id), entry.count]));
+  const memberUserIds = rows.map((member) => member.user?._id).filter(Boolean);
+  const taskCounts = await Task.aggregate([
+    { $match: { workspace: workspace._id, assignee: { $in: memberUserIds } } },
+    { $group: {
+      _id: "$assignee",
+      tasks: { $sum: 1 },
+      completedTasks: { $sum: { $cond: [{ $eq: ["$status", "done"] }, 1, 0] } }
+    } }
+  ]);
+  const taskCountByUser = new Map(taskCounts.map((entry) => [String(entry._id), { tasks: entry.tasks, completedTasks: entry.completedTasks }]));
 
   return rows.map((member) => ({
     _id: member._id,
@@ -473,9 +484,45 @@ export async function listWorkspaceMembersForUser(user, workspaceId) {
     invitedBy: member.invitedBy || null,
     joinedAt: member.joinedAt,
     projectCount: projectCountByUser.get(String(member.user?._id || member.user)) || 0,
+    ...(taskCountByUser.get(String(member.user?._id || member.user)) || { tasks: 0, completedTasks: 0 }),
     createdAt: member.createdAt,
     updatedAt: member.updatedAt
   }));
+}
+
+export async function updateWorkspaceMemberRoleForUser(user, workspaceId, memberId, nextRole) {
+  const workspace = await assertWorkspaceAccess(user._id, workspaceId);
+  const actorMembership = await WorkspaceMember.findOne({ workspace: workspaceId, user: user._id, status: "active" }).select("role").lean();
+  const actorRole = String(workspace.owner) === String(user._id) ? "owner" : actorMembership?.role;
+  if (!["owner", "admin"].includes(actorRole)) {
+    throw new ApiError(403, "You do not have permission to manage workspace roles");
+  }
+
+  const member = await WorkspaceMember.findOne({ _id: memberId, workspace: workspaceId });
+  if (!member) throw new ApiError(404, "Workspace member not found");
+  const isWorkspaceOwner = String(member.user) === String(workspace.owner) || member.role === "owner";
+  if (isWorkspaceOwner) throw new ApiError(400, "The workspace owner's role cannot be changed");
+  if (actorRole === "admin" && (member.role === "admin" || nextRole === "admin")) {
+    throw new ApiError(403, "Only the workspace owner can change an admin role");
+  }
+
+  member.role = nextRole;
+  await member.save();
+  const updated = await WorkspaceMember.findById(member._id).populate("user", "_id name email avatar").lean();
+  return {
+    _id: updated._id,
+    workspace: updated.workspace,
+    user: updated.user,
+    role: updated.role,
+    status: updated.status,
+    invitedBy: updated.invitedBy || null,
+    joinedAt: updated.joinedAt,
+    projectCount: 0,
+    tasks: 0,
+    completedTasks: 0,
+    createdAt: updated.createdAt,
+    updatedAt: updated.updatedAt
+  };
 }
 
 export async function listProjectMembersForUser(user, projectId) {

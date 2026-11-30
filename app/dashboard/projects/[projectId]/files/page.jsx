@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
-import { Archive, Download, Eye, File, FileText, FolderOpen, Grid3X3, Image, List, MoreHorizontal, Plus, Search, Star, Trash2, Upload, X } from "lucide-react";
+import { Archive, Download, Eye, File, FileText, FolderOpen, Grid3X3, Image, List, MoreHorizontal, Search, Star, Trash2, Upload, X } from "lucide-react";
 import { ConfirmDialog, EmptyState, FilterBar, PageHeader, toast } from "@/components/dashboard-ui";
 import { Crumb } from "@/components/workspace-primitives";
 import { api } from "@/lib/api";
@@ -179,9 +179,6 @@ export default function ProjectFilesPage() {
       <PageHeader title="Files" subtitle={`${filtered.length} files`}>
         <button className="btn btn-primary" onClick={() => setUploadOpen(true)} style={{ minHeight: 38, fontSize: 13 }} type="button">
           <Upload size={16} /> Upload
-        </button>
-        <button className="btn btn-outline" onClick={() => toast("Folder created", "success")} style={{ minHeight: 38, fontSize: 13 }} type="button">
-          <Plus size={16} /> New Folder
         </button>
       </PageHeader>
 

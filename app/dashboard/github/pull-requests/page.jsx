@@ -57,11 +57,7 @@ export default function PullRequestsPage() {
 
   return (
     <div className="github-pull-requests-page" style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-      <PageHeader title="Pull Requests" subtitle="Review changes and track work across your repositories.">
-        <button className="btn btn-primary" disabled title="Pull request creation is not available in this read-only integration" style={{ minHeight: 38, fontSize: 13 }} type="button">
-          <GitPullRequest size={15} /> New Pull Request
-        </button>
-      </PageHeader>
+      <PageHeader title="Pull Requests" subtitle="Review changes and track work across your repositories." />
 
       {/* Toolbar */}
       <div className="github-pr-toolbar">

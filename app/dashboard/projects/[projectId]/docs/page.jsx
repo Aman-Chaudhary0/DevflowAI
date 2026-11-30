@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import {
   Bold,
   Code,
+  Download,
   FileText,
   Image,
   Italic,
@@ -176,7 +177,8 @@ export default function ProjectDocsPage() {
   }
 
   async function handleAIAction(action) {
-    if (!content.trim()) return toast("Add some document content first.", "warning");
+    const canGenerateInitialDocs = action === "Generate API Docs" && !content.trim();
+    if (!content.trim() && !canGenerateInitialDocs) return toast("Add some document content first.", "warning");
     const instructions = {
       "Improve Writing": "Improve clarity and style while preserving meaning and markdown structure.",
       "Generate API Docs": "Rewrite the content as concise, accurate API documentation. Do not invent endpoints or behavior.",
@@ -185,15 +187,47 @@ export default function ProjectDocsPage() {
     };
     try {
       setAiProcessing(true);
+      const projectContext = [
+        `Project: ${project?.name || projectId}`,
+        project?.description ? `Description: ${project.description}` : "",
+        project?.repository?.name ? `Repository: ${project.repository.name}` : "",
+        project?.repository?.defaultBranch ? `Default branch: ${project.repository.defaultBranch}` : ""
+      ].filter(Boolean).join("\n");
+      const prompt = canGenerateInitialDocs
+        ? `Create initial API documentation using only the project metadata below. Do not claim you inspected source code or invent API routes, authentication rules, or behavior. Clearly mark unknown details as needing confirmation.\n\n${projectContext}`
+        : `${instructions[action] || action}\n\n${projectContext}\nDocument title: ${title || currentDoc?.title || "Untitled document"}\n\nDocument content:\n${content}`;
       const response = await api.ai.tools.documentation({
-        prompt: `${instructions[action] || action}\n\nProject: ${project?.name || projectId}\nDocument title: ${title || currentDoc?.title || "Untitled document"}\n\nDocument content:\n${content}`,
+        prompt,
         documentationType: action.toLowerCase().replaceAll(" ", "-"),
         projectName: project?.name || ""
       });
       const result = response?.data?.result?.markdown || response?.data?.markdown;
       if (!result) throw new Error("The AI service did not return updated document content.");
+      const nextTitle = canGenerateInitialDocs && !currentDoc
+        ? `${project?.name || "Project"} API Documentation`
+        : (title.trim() || currentDoc?.title || "Untitled document");
+      let savedDocument;
+      if (currentDoc) {
+        await api.files.docs.update(projectId, currentDoc._id, { content: result, title: nextTitle, slug: currentDoc.slug, visibility: currentDoc.visibility || "workspace" });
+        savedDocument = { ...currentDoc, content: result, title: nextTitle };
+        setDocuments((current) => current.map((doc) => doc._id === currentDoc._id ? savedDocument : doc));
+      } else {
+        const slugBase = nextTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "project-api-documentation";
+        const createdResponse = await api.files.docs.create(projectId, {
+          title: nextTitle,
+          slug: `${slugBase.slice(0, 55)}-${Date.now().toString(36)}`,
+          content: result,
+          contentFormat: "markdown",
+          visibility: "workspace"
+        });
+        savedDocument = createdResponse?.data?.document || createdResponse?.document;
+        if (!savedDocument?._id) throw new Error("The document was generated, but could not be saved.");
+        setDocuments((current) => [savedDocument, ...current]);
+        setActiveDocId(savedDocument._id);
+      }
       setContent(result);
-      toast(`${action} complete. Save to keep the changes.`, "success");
+      setTitle(nextTitle);
+      toast(`${action} complete and saved`, "success");
     } catch (err) {
       toast(typeof err?.message === "string" ? err.message : `Unable to ${action.toLowerCase()}.`, "error");
     } finally {
@@ -227,6 +261,21 @@ export default function ProjectDocsPage() {
     const replacement = actions[action]?.(selectedText);
     if (replacement === undefined) return;
     insertAtSelection(editor, content, start, end, replacement, setContent);
+  }
+
+  function exportDocument() {
+    if (!currentDoc) return toast("Create a document before exporting", "warning");
+    const filePart = (title || currentDoc.title || "document").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "document";
+    const blob = new Blob([content], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `${filePart}.md`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast("Markdown document downloaded", "success");
   }
 
   return (
@@ -304,7 +353,7 @@ export default function ProjectDocsPage() {
             </div>
             {aiActions.map((action) => (
               <div key={action.label}>
-                <button className="project-docs-ai-action" onClick={() => handleAIAction(action.label)} disabled={!currentDoc || aiProcessing} type="button">
+                <button className="project-docs-ai-action" onClick={() => handleAIAction(action.label)} disabled={aiProcessing || (!currentDoc && action.label !== "Generate API Docs")} type="button">
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <action.icon size={14} color="var(--purple)" />
                     <span style={{ fontWeight: 700, fontSize: 12 }}>{aiProcessing ? "Working..." : action.label}</span>
@@ -314,7 +363,7 @@ export default function ProjectDocsPage() {
               </div>
             ))}
             <div style={{ height: 1, background: "var(--border)", margin: "4px 0" }} />
-            <button className="btn btn-outline" onClick={() => window.print()} style={{ minHeight: 36, fontSize: 12, width: "100%" }} type="button">Export / Print</button>
+            <button className="btn btn-outline" onClick={exportDocument} disabled={!currentDoc} style={{ minHeight: 36, fontSize: 12, width: "100%" }} type="button"><Download size={14} /> Export Markdown</button>
             <button className="btn btn-outline" onClick={() => setDeleteDialog(true)} disabled={!currentDoc} style={{ minHeight: 36, fontSize: 12, width: "100%", color: "var(--danger)" }} type="button">Delete Document</button>
           </div>
         </div>

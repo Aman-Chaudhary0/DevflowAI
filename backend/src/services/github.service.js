@@ -146,9 +146,16 @@ export async function listGitHubRepositories(userId, page = 1, perPage = 30) {
   return { repositories: result.data.map((repo) => ({ id: repo.id, name: repo.name, fullName: repo.full_name, owner: repo.owner.login, description: repo.description || "", url: repo.html_url, private: repo.private, visibility: repo.visibility || (repo.private ? "private" : "public"), language: repo.language, stars: repo.stargazers_count, forks: repo.forks_count, defaultBranch: repo.default_branch, updatedAt: repo.updated_at, openIssuesCount: repo.open_issues_count, size: repo.size, permissions: repo.permissions })), pagination: result.pagination };
 }
 
-export async function getGitHubRepositoryData(userId, owner, repo, resource = "detail", page = 1, perPage = 30) {
+export async function getGitHubRepositoryData(userId, owner, repo, resource = "detail", page = 1, perPage = 30, pullNumber = 0) {
   const safeOwner = encodeURIComponent(owner); const safeRepo = encodeURIComponent(repo);
   if (resource === "detail") return githubRequest(userId, `/repos/${safeOwner}/${safeRepo}`);
+  if (resource === "pull-files") {
+    if (!Number.isInteger(pullNumber) || pullNumber < 1) throw new ApiError(400, "A valid pull request number is required");
+    const safeNumber = Math.min(pullNumber, 1000000);
+    const safePerPage = Math.max(1, Math.min(100, Number(perPage) || 30));
+    const safePage = Math.max(1, Math.min(10000, Number(page) || 1));
+    return githubRequest(userId, `/repos/${safeOwner}/${safeRepo}/pulls/${safeNumber}/files?per_page=${safePerPage}&page=${safePage}`, { page: safePage, perPage: safePerPage });
+  }
   const endpoints = { branches: "/branches", commits: "/commits", pulls: "/pulls?state=all&sort=updated", issues: "/issues?state=all", releases: "/releases", contributors: "/contributors", languages: "/languages" };
   const basePath = endpoints[resource];
   if (!basePath) throw new ApiError(400, "Unsupported GitHub resource");

@@ -1,16 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import {
   Check,
   ChevronDown,
   Code,
   Copy,
   Download,
-  Eye,
-  FileCode,
   FolderOpen,
-  Frame,
   Info,
   Loader2,
   RefreshCw,
@@ -92,6 +90,8 @@ export default function AICodeGeneratorPage() {
   const [generatedCode, setGeneratedCode] = useState("");
   const [generatedExplanation, setGeneratedExplanation] = useState("");
   const [generatedStructure, setGeneratedStructure] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
 
   const handleGenerate = async () => {
     if (isGenerating) return;
@@ -112,6 +112,7 @@ export default function AICodeGeneratorPage() {
       setGeneratedStructure([result.filename || "Generated file", ...(result.dependencies || []).map((item) => `Dependency: ${item}`), ...(result.assumptions || []).map((item) => `Assumption: ${item}`)].join("\n"));
       setIsGenerating(false);
       setGenerated(true);
+      setSaved(false);
       toast("Code generated successfully!", "success");
     } catch (error) { setIsGenerating(false); toast(error.message || "Code generation failed", "error"); }
   };
@@ -132,13 +133,29 @@ export default function AICodeGeneratorPage() {
     toast("File downloaded", "success");
   };
 
-  const handleSave = () => {
-    toast("Code saved to project", "success");
+  const handleSave = async () => {
+    if (!generatedCode.trim() || isSaving) return;
+    setIsSaving(true);
+    try {
+      const filename = generatedStructure.split("\n")[0] || "generated-code";
+      const title = filename.split(/[\\/]/).pop().replace(/\.[^.]+$/, "").slice(0, 200) || "Generated code";
+      await api.snippets.create({
+        title,
+        description: prompt.trim().slice(0, 1000),
+        code: generatedCode,
+        language: useTypeScript ? "typescript" : language || "javascript",
+        framework: framework === "none" ? "" : framework,
+        tags: ["ai-generated", outputType]
+      });
+      setSaved(true);
+      toast("Code saved to your Snippets library", "success");
+    } catch (error) {
+      toast(error.message || "Unable to save generated code", "error");
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  const handleInsert = () => {
-    toast("Code inserted into project", "success");
-  };
 
   return (
     <div className="ai-code-generator-workspace" style={{
@@ -438,7 +455,6 @@ export default function AICodeGeneratorPage() {
         }}>
           {[
             { id: "code", label: "Code", icon: Code },
-            { id: "preview", label: "Preview", icon: Eye },
             { id: "explanation", label: "Explanation", icon: Info },
             { id: "structure", label: "Folder Structure", icon: FolderOpen }
           ].map(tab => (
@@ -512,6 +528,7 @@ export default function AICodeGeneratorPage() {
               </button>
               <button
                 onClick={handleSave}
+                disabled={isSaving}
                 style={{
                   display: "flex",
                   alignItems: "center",
@@ -520,7 +537,7 @@ export default function AICodeGeneratorPage() {
                   background: "var(--surface)",
                   border: "1px solid var(--border)",
                   borderRadius: 8,
-                  cursor: "pointer",
+                  cursor: isSaving ? "wait" : "pointer",
                   fontSize: 12,
                   fontWeight: 600,
                   color: "var(--text)"
@@ -528,28 +545,9 @@ export default function AICodeGeneratorPage() {
                 type="button"
               >
                 <Save size={14} />
-                Save
+                {isSaving ? "Saving..." : saved ? "Saved" : "Save to Snippets"}
               </button>
-              <button
-                onClick={handleInsert}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                  padding: "8px 12px",
-                  background: "var(--surface)",
-                  border: "1px solid var(--border)",
-                  borderRadius: 8,
-                  cursor: "pointer",
-                  fontSize: 12,
-                  fontWeight: 600,
-                  color: "var(--text)"
-                }}
-                type="button"
-              >
-                <FileCode size={14} />
-                Insert
-              </button>
+              {saved && <Link className="btn btn-ghost min-h-8 px-2 text-xs" href="/dashboard/editor/snippets">Snippets</Link>}
               <button
                 onClick={handleGenerate}
                 disabled={isGenerating}
@@ -653,45 +651,6 @@ export default function AICodeGeneratorPage() {
               >
                 {generatedCode}
               </SyntaxHighlighter>
-            </div>
-          )}
-
-          {generated && !isGenerating && activeTab === "preview" && (
-            <div style={{
-              border: "1px solid var(--border)",
-              borderRadius: 12,
-              overflow: "hidden",
-              height: "100%"
-            }}>
-              <div style={{
-                padding: "10px 16px",
-                background: "var(--surface)",
-                borderBottom: "1px solid var(--border)",
-                fontSize: 12,
-                color: "var(--muted)",
-                display: "flex",
-                alignItems: "center",
-                gap: 8
-              }}>
-                <Frame size={14} />
-                Preview — generated code is not executed in the browser
-              </div>
-              <div style={{
-                padding: 40,
-                display: "grid",
-                placeItems: "center",
-                background: "var(--bg)",
-                minHeight: 300,
-                textAlign: "center"
-              }}>
-                <div>
-                  <Frame size={40} color="var(--muted)" style={{ marginBottom: 16 }} />
-                  <h3 style={{ margin: "0 0 8px", fontSize: 16, fontWeight: 600 }}>Live preview not available</h3>
-                  <p style={{ fontSize: 13, color: "var(--muted)", maxWidth: 360, margin: "0 auto" }}>
-                    Generated code is not executed here. Copy or download the code and run it in your local environment.
-                  </p>
-                </div>
-              </div>
             </div>
           )}
 
