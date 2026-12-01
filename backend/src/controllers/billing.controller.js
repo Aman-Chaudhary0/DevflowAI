@@ -1,6 +1,7 @@
 import { billingService } from "../services/billing.service.js";
 import { entitlementService } from "../services/entitlement.service.js";
 import { planService } from "../services/plan.service.js";
+import { razorpayProvider } from "../providers/razorpay.provider.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 
@@ -86,14 +87,12 @@ export const resumeSubscription = asyncHandler(async (req, res) => {
 
 export const getUsage = asyncHandler(async (req, res) => {
   const { workspaceId } = req.params;
-
-  const limits = await entitlementService.getUsageLimits(workspaceId);
-  const status = await entitlementService.getSubscriptionStatus(workspaceId);
+  const summary = await entitlementService.getUsageSummary(workspaceId);
 
   res.status(200).json(
     new ApiResponse(
       200,
-      { limits, status },
+      summary,
       "Usage limits retrieved successfully"
     )
   );
@@ -133,7 +132,14 @@ export const webhookHandler = asyncHandler(async (req, res) => {
     );
   }
 
-  const result = await billingService.processWebhookEvent(req.body);
+  const rawBody = req.rawBody;
+  if (!Buffer.isBuffer(rawBody)) {
+    return res.status(400).json(new ApiResponse(400, null, "Missing raw webhook body"));
+  }
+
+  razorpayProvider.verifyWebhookSignature(rawBody, signature);
+  const event = razorpayProvider.parseWebhookEvent(rawBody.toString("utf8"));
+  const result = await billingService.processWebhookEvent(event);
 
   res.status(200).json(
     new ApiResponse(200, result, "Webhook processed successfully")

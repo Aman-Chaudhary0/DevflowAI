@@ -20,6 +20,7 @@ import { api } from "@/lib/api";
 export default function RegisterPage() {
   const router = useRouter();
   const [invite, setInvite] = useState("");
+  const [nextPath, setNextPath] = useState("");
   const [name, setName] = useState("");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
@@ -30,6 +31,8 @@ export default function RegisterPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    const requestedNext = new URLSearchParams(window.location.search).get("next") || "";
+    if (requestedNext.startsWith("/") && !requestedNext.startsWith("//")) setNextPath(requestedNext);
     const params = new URLSearchParams(window.location.hash.slice(1));
     const token = params.get("invite") || "";
     if (/^[a-fA-F0-9]{64}$/.test(token)) setInvite(token);
@@ -48,7 +51,7 @@ export default function RegisterPage() {
     setLoading(true);
     try {
       await api.register({ name, email, password, confirmPassword, ...(invite ? { invitationToken: invite } : {}) });
-      router.push(`/verify-email?email=${encodeURIComponent(email)}${invite ? `#invite=${encodeURIComponent(invite)}` : ""}`);
+      router.push(`/verify-email?email=${encodeURIComponent(email)}${nextPath ? `&next=${encodeURIComponent(nextPath)}` : ""}${invite ? `#invite=${encodeURIComponent(invite)}` : ""}`);
     } catch (err) {
       setError(err.message);
     } finally {

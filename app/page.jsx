@@ -3,7 +3,8 @@ import {
   ArrowRight, Bot, Check, Code2, FileText, GitBranch, GitPullRequest,
   Layers3, ListChecks, Rocket, ShieldCheck, Sparkles, Workflow
 } from "lucide-react";
-import { FeatureGrid, PricingCards } from "@/components/ui-blocks";
+import { FeatureGrid } from "@/components/ui-blocks";
+import { PricingCards } from "@/components/pricing-cards";
 
 const workflow = [
   { number: "01", icon: Layers3, title: "Bring your work together", copy: "Keep projects, tasks, docs, and team context in one workspace." },

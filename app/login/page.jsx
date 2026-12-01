@@ -10,12 +10,15 @@ import { api } from "@/lib/api";
 export default function LoginPage() {
   const router = useRouter();
   const [invite, setInvite] = useState("");
+  const [nextPath, setNextPath] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
+    const requestedNext = new URLSearchParams(window.location.search).get("next") || "";
+    if (requestedNext.startsWith("/") && !requestedNext.startsWith("//")) setNextPath(requestedNext);
     const params = new URLSearchParams(window.location.hash.slice(1));
     const token = params.get("invite") || "";
     if (/^[a-fA-F0-9]{64}$/.test(token)) setInvite(token);
@@ -28,7 +31,7 @@ export default function LoginPage() {
     setLoading(true);
     try {
       await api.login({ email, password });
-      router.replace(invite ? `/dashboard/team/members#invite=${encodeURIComponent(invite)}` : "/dashboard");
+      router.replace(invite ? `/dashboard/team/members#invite=${encodeURIComponent(invite)}` : nextPath || "/dashboard");
     } catch (err) {
       setError(err.message);
     } finally {
@@ -69,7 +72,7 @@ export default function LoginPage() {
         <SocialButtons />
         <p className="center muted">
           Do not have an account?{" "}
-          <Link href={invite ? `/register#invite=${encodeURIComponent(invite)}` : "/register"} style={{ color: "var(--primary)", fontWeight: 800, marginLeft: 6 }}>Register</Link>
+          <Link href={invite ? `/register#invite=${encodeURIComponent(invite)}` : nextPath ? `/register?next=${encodeURIComponent(nextPath)}` : "/register"} style={{ color: "var(--primary)", fontWeight: 800, marginLeft: 6 }}>Register</Link>
         </p>
       </AuthCard>
     </AuthShell>

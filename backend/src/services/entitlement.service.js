@@ -1,4 +1,9 @@
 import Subscription from "../models/Subscription.js";
+import WorkspaceMember from "../models/WorkspaceMember.js";
+import Project from "../models/Project.js";
+import Deployment from "../models/Deployment.js";
+import ProjectFile from "../models/ProjectFile.js";
+import AIExecution from "../models/AIExecution.js";
 import { planService } from "./plan.service.js";
 import { ApiError } from "../utils/ApiError.js";
 
@@ -25,6 +30,49 @@ export const entitlementService = {
   async getUsageLimits(workspaceId) {
     const plan = await this.getActivePlan(workspaceId);
     return plan ? plan.limits : null;
+  },
+
+  async getUsageSummary(workspaceId) {
+    const subscription = await this.getWorkspaceSubscription(workspaceId);
+    const plan = subscription ? planService.getPlan(subscription.plan) : planService.getPlan("free");
+    const now = new Date();
+    const periodStart = subscription?.currentPeriodStart || new Date(now.getFullYear(), now.getMonth(), 1);
+    const workspaceFilter = { workspace: workspaceId };
+    const periodFilter = { ...workspaceFilter, createdAt: { $gte: periodStart, ...(subscription?.currentPeriodEnd ? { $lt: subscription.currentPeriodEnd } : {}) } };
+
+    const [projectCount, members, deploymentCount, storageResult] = await Promise.all([
+      Project.countDocuments(workspaceFilter),
+      WorkspaceMember.find({ ...workspaceFilter, status: "active" }).select("user").lean(),
+      Deployment.countDocuments(periodFilter),
+      ProjectFile.aggregate([
+        { $match: workspaceFilter },
+        { $group: { _id: null, bytes: { $sum: "$size" } } }
+      ])
+    ]);
+    const memberIds = members.map((member) => member.user);
+    const aiUsage = memberIds.length ? await AIExecution.aggregate([
+      { $match: { owner: { $in: memberIds }, status: "completed", createdAt: periodFilter.createdAt } },
+      { $group: { _id: null, tokens: { $sum: { $ifNull: ["$totalTokens", 0] } }, requests: { $sum: 1 } } }
+    ]) : [];
+
+    return {
+      limits: Object.fromEntries(Object.entries(plan?.limits || {}).map(([key, value]) => [key, Number.isFinite(value) ? value : null])),
+      status: {
+        plan: subscription?.plan || "free",
+        status: subscription?.status || "none",
+        currentPeriodStart: periodStart,
+        currentPeriodEnd: subscription?.currentPeriodEnd || null,
+        cancelAtPeriodEnd: subscription?.cancelAtPeriodEnd || false
+      },
+      usage: {
+        projects: projectCount,
+        teamMembers: members.length,
+        aiCredits: aiUsage[0]?.tokens || 0,
+        aiRequests: aiUsage[0]?.requests || 0,
+        deployments: deploymentCount,
+        storageBytes: storageResult[0]?.bytes || 0
+      }
+    };
   },
 
   async checkFeatureAccess(workspaceId, feature) {

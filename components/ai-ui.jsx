@@ -16,15 +16,11 @@ import {
   ArrowUp,
   FileCode,
   FileText,
-  FolderOpen,
-  GitBranch,
   Github,
   Heart,
   Like,
-  Loader2,
   Maximize2,
   MessageSquare,
-  Mic,
   Minimize2,
   MoreHorizontal,
   Paperclip,
@@ -306,13 +302,16 @@ export function ChatInput({
   onChange,
   onSend,
   onAttach,
-  onVoice,
+  attachments = [],
+  onRemoveAttachment,
   isGenerating,
   onStop,
   placeholder = "Ask AI anything...",
   suggestions = []
 }) {
   const [rows, setRows] = useState(1);
+  const fileInputRef = useRef(null);
+  const canSend = Boolean(value.trim() || attachments.length);
 
   const handleChange = (e) => {
     const val = e.target.value;
@@ -324,8 +323,8 @@ export function ChatInput({
   const handleKeyDown = (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      if (value.trim() && !isGenerating) {
-        onSend(value);
+      if (canSend && !isGenerating) {
+        onSend(value.trim() || "Please review the attached file(s).");
         onChange("");
         setRows(1);
       }
@@ -334,6 +333,27 @@ export function ChatInput({
 
   return (
     <div className="ai-chat-input-card border border-(--border) rounded-2xl bg-(--card) p-3 transition-colors duration-200">
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        accept=".txt,.md,.markdown,.json,.csv,.tsv,.js,.jsx,.ts,.tsx,.html,.css,.scss,.py,.java,.go,.rs,.sql,.yml,.yaml,.xml,.sh,.env,.log"
+        onChange={(event) => { onAttach?.(Array.from(event.target.files || [])); event.target.value = ""; }}
+        hidden
+        tabIndex={-1}
+        aria-label="Choose text or source code files"
+      />
+      {attachments.length > 0 && (
+        <div className="ai-chat-attachment-list" aria-label="Attached files">
+          {attachments.map((attachment) => (
+            <span className="ai-chat-attachment-chip" key={attachment.id} title={attachment.name}>
+              <FileText size={13} />
+              <span>{attachment.name}</span>
+              <button type="button" aria-label={`Remove ${attachment.name}`} onClick={() => onRemoveAttachment?.(attachment.id)}><X size={13} /></button>
+            </span>
+          ))}
+        </div>
+      )}
       {/* Suggestions */}
       {suggestions.length > 0 && !value && (
         <div className="ai-chat-input-suggestions" aria-label="Suggested prompts">
@@ -354,7 +374,7 @@ export function ChatInput({
 
       <div className="ai-chat-input-row flex gap-2 items-end">
         <button
-          onClick={onAttach}
+          onClick={() => fileInputRef.current?.click()}
           className="ai-chat-input-tool-button"
           title="Attach file"
           aria-label="Attach file"
@@ -374,16 +394,6 @@ export function ChatInput({
         />
 
         <div className="ai-chat-input-actions">
-          <button
-            onClick={onVoice}
-            className="ai-chat-input-tool-button"
-            title="Voice input"
-            aria-label="Voice input"
-            type="button"
-          >
-            <Mic size={16} />
-          </button>
-
           {isGenerating ? (
             <button
               onClick={onStop}
@@ -397,13 +407,13 @@ export function ChatInput({
           ) : (
             <button
               onClick={() => {
-                if (value.trim()) {
-                  onSend(value);
+                if (canSend) {
+                  onSend(value.trim() || "Please review the attached file(s).");
                   onChange("");
                   setRows(1);
                 }
               }}
-              disabled={!value.trim()}
+              disabled={!canSend}
               className="ai-chat-send-button"
               title="Send message"
               aria-label="Send message"
@@ -419,80 +429,6 @@ export function ChatInput({
 }
 
 // ─── Context Panel ─────────────────────────────────────────────
-export function ContextPanel({ project, files, branch, framework, language, memory }) {
-  return (
-    <div className="border border-(--border) rounded-2xl bg-(--card) p-4 flex flex-col gap-4">
-      <div>
-        <div className="text-[11px] font-extrabold uppercase tracking-wider text-(--soft) mb-2">
-          Current Context
-        </div>
-        <div className="flex flex-col gap-2">
-          {project && (
-            <div className="flex items-center gap-2 text-sm">
-              <FolderOpen size={14} color="var(--muted)" />
-              <span className="text-(--muted)">Project:</span>
-              <span className="font-semibold">{project}</span>
-            </div>
-          )}
-          {branch && (
-            <div className="flex items-center gap-2 text-sm">
-              <GitBranch size={14} color="var(--muted)" />
-              <span className="text-(--muted)">Branch:</span>
-              <span className="font-semibold">{branch}</span>
-            </div>
-          )}
-          {framework && (
-            <div className="flex items-center gap-2 text-sm">
-              <FileCode size={14} color="var(--muted)" />
-              <span className="text-(--muted)">Framework:</span>
-              <span className="font-semibold">{framework}</span>
-            </div>
-          )}
-          {language && (
-            <div className="flex items-center gap-2 text-sm">
-              <FileText size={14} color="var(--muted)" />
-              <span className="text-(--muted)">Language:</span>
-              <span className="font-semibold">{language}</span>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {files && files.length > 0 && (
-        <div>
-          <div className="text-[11px] font-extrabold uppercase tracking-wider text-(--soft) mb-2">
-            Selected Files
-          </div>
-          <div className="flex flex-col gap-1">
-            {files.map((file, i) => (
-              <div key={i} className="flex items-center gap-2 px-2.5 py-1.5 bg-(--surface) rounded-lg text-xs">
-                <FileCode size={12} color="var(--primary)" />
-                <span>{file}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {memory && memory.length > 0 && (
-        <div>
-          <div className="text-[11px] font-extrabold uppercase tracking-wider text-(--soft) mb-2">
-            Recent AI Memory
-          </div>
-          <div className="flex flex-col gap-1">
-            {memory.slice(0, 3).map((m, i) => (
-              <div key={i} className="px-2.5 py-1.5 bg-(--surface) rounded-lg text-xs text-(--muted) whitespace-nowrap overflow-hidden text-ellipsis">
-                {m}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ─── Chat History Sidebar ──────────────────────────────────────
 export function ChatHistory({
   conversations,
   folders,

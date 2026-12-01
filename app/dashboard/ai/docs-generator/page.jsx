@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Book,
   ChevronDown,
@@ -47,6 +47,25 @@ export default function AIDocsGeneratorPage() {
   const [activeSection, setActiveSection] = useState("readme");
   const [docs, setDocs] = useState({ content: {} });
   const [editorContent, setEditorContent] = useState("");
+  const [projects, setProjects] = useState([]);
+  const [selectedProjectId, setSelectedProjectId] = useState("");
+  const [projectLoadError, setProjectLoadError] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    api.projects.list({ page: 1, limit: 100, sortBy: "updatedAt", sortOrder: "desc" })
+      .then((response) => {
+        if (!mounted) return;
+        const items = response?.data?.projects || response?.projects || [];
+        setProjects(items);
+        setProjectLoadError("");
+      })
+      .catch((error) => {
+        if (mounted) setProjectLoadError(error.message || "Could not load projects");
+      });
+    return () => { mounted = false; };
+  }, []);
 
   const toggleSection = (id) => {
     setSelectedSections(prev => {
@@ -161,6 +180,48 @@ export default function AIDocsGeneratorPage() {
     a.click();
     URL.revokeObjectURL(url);
     toast("All documentation exported", "success");
+  };
+
+  const handleSaveToProject = async () => {
+    if (!selectedProjectId) {
+      toast("Select a project to save this document", "warning");
+      return;
+    }
+    if (!editorContent.trim()) {
+      toast("There is no documentation content to save", "warning");
+      return;
+    }
+    const section = docSections.find((item) => item.id === activeSection);
+    const title = section?.title || activeSection;
+    const slug = `ai-docs-${activeSection}`;
+    setIsSaving(true);
+    try {
+      const listResponse = await api.files.docs.list(selectedProjectId, { page: 1, limit: 100 });
+      const savedDocs = listResponse?.data?.documents || listResponse?.documents || [];
+      const existing = savedDocs.find((document) => document.slug === slug);
+      if (existing) {
+        await api.files.docs.update(selectedProjectId, existing._id, {
+          title,
+          content: editorContent,
+          contentFormat: "markdown",
+          visibility: existing.visibility || "workspace"
+        });
+      } else {
+        await api.files.docs.create(selectedProjectId, {
+          title,
+          slug,
+          content: editorContent,
+          contentFormat: "markdown",
+          visibility: "workspace"
+        });
+      }
+      const projectName = projects.find((project) => project._id === selectedProjectId)?.name || "project";
+      toast(`${title} saved to ${projectName}`, "success");
+    } catch (error) {
+      toast(error.message || "Could not save documentation to the project", "error");
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -414,8 +475,19 @@ export default function AIDocsGeneratorPage() {
                   <button onClick={handleDownload} style={{ display: "flex", alignItems: "center", gap: 4, padding: "6px 10px", background: "var(--card)", border: "1px solid var(--border)", borderRadius: 6, cursor: "pointer", fontSize: 12, fontWeight: 600, color: "var(--text)" }} type="button">
                     <Download size={12} />
                   </button>
-                  <button onClick={() => toast("Saved to project", "success")} style={{ display: "flex", alignItems: "center", gap: 4, padding: "6px 10px", background: "var(--card)", border: "1px solid var(--border)", borderRadius: 6, cursor: "pointer", fontSize: 12, fontWeight: 600, color: "var(--text)" }} type="button">
+                  <select
+                    aria-label="Project to save documentation to"
+                    title={projectLoadError || "Choose the project that will contain this document"}
+                    value={selectedProjectId}
+                    onChange={(event) => setSelectedProjectId(event.target.value)}
+                    style={{ maxWidth: 180, padding: "5px 8px", background: "var(--card)", border: "1px solid var(--border)", borderRadius: 6, color: "var(--text)", fontSize: 12 }}
+                  >
+                    <option value="">{projectLoadError ? "Projects unavailable" : projects.length ? "Select project" : "No projects found"}</option>
+                    {projects.map((project) => <option key={project._id} value={project._id}>{project.name}</option>)}
+                  </select>
+                  <button onClick={handleSaveToProject} disabled={isSaving || !selectedProjectId || !editorContent.trim()} title={!selectedProjectId ? "Select a project first" : "Save this section to project documentation"} style={{ display: "flex", alignItems: "center", gap: 4, padding: "6px 10px", background: "var(--card)", border: "1px solid var(--border)", borderRadius: 6, cursor: isSaving || !selectedProjectId || !editorContent.trim() ? "not-allowed" : "pointer", opacity: isSaving || !selectedProjectId || !editorContent.trim() ? 0.55 : 1, fontSize: 12, fontWeight: 600, color: "var(--text)" }} type="button">
                     <Save size={12} />
+                    {isSaving ? "Saving" : "Save"}
                   </button>
                 </div>
               </div>

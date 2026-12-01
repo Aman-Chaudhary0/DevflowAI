@@ -8,10 +8,18 @@ import {
 } from "lucide-react";
 import { PageHeader, toast } from "@/components/dashboard-ui";
 import { api } from "@/lib/api";
+import { beginPlanCheckout } from "@/components/pricing-cards";
 
 export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState("general");
   const [copiedKey, setCopiedKey] = useState(false);
+  const [billingWorkspaces, setBillingWorkspaces] = useState([]);
+  const [billingWorkspaceId, setBillingWorkspaceId] = useState("");
+  const [billingPlans, setBillingPlans] = useState([]);
+  const [billingSubscription, setBillingSubscription] = useState(null);
+  const [billingLoading, setBillingLoading] = useState(false);
+  const [billingError, setBillingError] = useState("");
+  const [billingBusyPlan, setBillingBusyPlan] = useState("");
 
   // Settings State
   const [general, setGeneral] = useState({
@@ -80,6 +88,75 @@ export default function SettingsPage() {
     return () => { mounted = false; };
   }, [activeTab]);
 
+  useEffect(() => {
+    if (activeTab !== "billing") return;
+    let mounted = true;
+    setBillingLoading(true);
+    setBillingError("");
+    Promise.all([
+      api.projects.list({ page: 1, limit: 100, sortBy: "updatedAt", sortOrder: "desc" }),
+      api.billing.getPlans()
+    ]).then(([projectsResponse, plansResponse]) => {
+      if (!mounted) return;
+      const projects = projectsResponse?.data?.projects || projectsResponse?.projects || [];
+      const workspacesById = new Map();
+      projects.forEach((project) => {
+        const workspace = project.workspace;
+        const id = String(workspace?._id || workspace || "");
+        if (id && !workspacesById.has(id)) {
+          workspacesById.set(id, { id, name: workspace?.name || project.workspaceName || "Workspace" });
+        }
+      });
+      const workspaces = Array.from(workspacesById.values());
+      setBillingWorkspaces(workspaces);
+      setBillingWorkspaceId((current) => workspaces.some((workspace) => workspace.id === current) ? current : workspaces[0]?.id || "");
+      setBillingPlans(plansResponse?.data || []);
+    }).catch((error) => {
+      if (mounted) setBillingError(error.message || "Unable to load billing information");
+    }).finally(() => {
+      if (mounted) setBillingLoading(false);
+    });
+    return () => { mounted = false; };
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab !== "billing" || !billingWorkspaceId) return;
+    let mounted = true;
+    setBillingLoading(true);
+    setBillingError("");
+    api.billing.getSubscription(billingWorkspaceId)
+      .then((response) => {
+        if (mounted) setBillingSubscription(response?.data || null);
+      })
+      .catch((error) => {
+        if (mounted) setBillingError(error.message || "Unable to load this workspace's subscription");
+      })
+      .finally(() => {
+        if (mounted) setBillingLoading(false);
+      });
+    return () => { mounted = false; };
+  }, [activeTab, billingWorkspaceId]);
+
+  async function changeBillingPlan(planId) {
+    if (!billingWorkspaceId || billingBusyPlan) return;
+    setBillingBusyPlan(planId);
+    try {
+      const paid = await beginPlanCheckout({
+        workspaceId: billingWorkspaceId,
+        planId,
+        onFailure: (error) => toast(error.message || "Payment verification failed", "error")
+      });
+      if (!paid) return;
+      toast("Payment verified and workspace plan updated", "success");
+      const response = await api.billing.getSubscription(billingWorkspaceId);
+      setBillingSubscription(response?.data || null);
+    } catch (error) {
+      toast(error.message || "Unable to start checkout", "error");
+    } finally {
+      setBillingBusyPlan("");
+    }
+  }
+
   const handleSave = (section) => {
     toast(`${section} preferences saved successfully!`, "success");
   };
@@ -108,12 +185,15 @@ export default function SettingsPage() {
     toast("API key revoked", "danger");
   };
 
+  const billingPlanRanks = { free: 0, pro: 1, team: 2 };
+  const currentBillingPlan = ["active", "trialing", "past_due"].includes(billingSubscription?.status) ? billingSubscription.plan : "free";
+  const availableBillingUpgrades = billingPlans.filter((plan) => billingPlanRanks[plan.id] > (billingPlanRanks[currentBillingPlan] ?? 0));
+  const selectedBillingWorkspace = billingWorkspaces.find((workspace) => workspace.id === billingWorkspaceId);
+
   return (
     <div style={{ padding: "24px", maxWidth: 1200, margin: "0 auto" }}>
       <PageHeader title="Workspace Settings" subtitle="Manage workspace configuration, security, API keys, and billing">
-        <button className="btn btn-primary" onClick={() => handleSave("Workspace")} style={{ minHeight: 38, fontSize: 13 }}>
-          Save All Changes
-        </button>
+        {activeTab !== "billing" ? <button className="btn btn-primary" onClick={() => handleSave("Workspace")} style={{ minHeight: 38, fontSize: 13 }}>Save All Changes</button> : null}
       </PageHeader>
 
       {/* Settings Navigation Tabs */}
@@ -366,22 +446,79 @@ export default function SettingsPage() {
 
       {/* Billing */}
       {activeTab === "billing" && (
-        <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 16, padding: 28, maxWidth: 800 }}>
-          <h3 style={{ margin: "0 0 6px 0", fontSize: 16, fontWeight: 700 }}>Billing & Subscription</h3>
-          <p style={{ margin: "0 0 24px 0", fontSize: 13, color: "var(--muted)" }}>Manage your plan, team seats, and payment details.</p>
-
-          <div style={{ border: "1px solid var(--primary)", borderRadius: 14, padding: 20, background: "rgba(59, 130, 246, 0.08)", marginBottom: 20 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div>
-                <span style={{ fontSize: 11, padding: "2px 8px", borderRadius: 6, background: "var(--primary)", color: "#fff", fontWeight: 700 }}>CURRENT PLAN</span>
-                <h4 style={{ margin: "8px 0 2px 0", fontSize: 20, fontWeight: 800 }}>Pro Developer Workspace</h4>
-                <div style={{ fontSize: 13, color: "var(--muted)" }}>$29 / member / month • Renews on April 15, 2025</div>
-              </div>
-              <button className="btn btn-primary" onClick={() => toast("Redirecting to Stripe Customer Portal...", "info")} style={{ minHeight: 36, fontSize: 13 }}>
-                Upgrade Plan
-              </button>
+        <div className="card settings-billing-panel">
+          <div className="settings-billing-heading">
+            <div>
+              <span className="eyebrow">Workspace plan</span>
+              <h3 className="m-0 text-lg font-bold">Billing & Subscription</h3>
+              <p className="muted m-0 mt-1">Review your plan and payment period.</p>
             </div>
           </div>
+          {billingWorkspaces.length > 1 ? (
+            <label className="form-field settings-billing-workspace-picker">
+              <span>Workspace</span>
+              <select className="input" value={billingWorkspaceId} onChange={(event) => setBillingWorkspaceId(event.target.value)}>
+                {billingWorkspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
+              </select>
+            </label>
+          ) : null}
+
+          {billingLoading ? <p className="muted settings-billing-state">Loading billing information...</p> : null}
+          {!billingLoading && billingError ? <p className="settings-billing-error" role="alert">{billingError}</p> : null}
+          {!billingLoading && !billingError && billingWorkspaces.length === 0 ? (
+            <div className="settings-billing-empty">
+              <CreditCard size={20} />
+              <div><h4 className="m-0">Create a workspace first</h4><p className="muted m-0 mt-1">Billing plans are attached to a workspace. Create a project to set one up.</p></div>
+              <Link className="btn btn-primary" href="/dashboard/projects/create">Create a project</Link>
+            </div>
+          ) : null}
+          {!billingLoading && !billingError && billingWorkspaceId ? (
+            <>
+              <section className="settings-billing-current">
+                <div className="settings-billing-current-main">
+                  <div>
+                    <span className="settings-billing-plan-label"><CreditCard size={15} />Current plan</span>
+                    <h4 className="m-0 mt-2 text-xl font-bold">{billingPlans.find((plan) => plan.id === currentBillingPlan)?.name || currentBillingPlan}</h4>
+                    <span className={`settings-billing-status ${billingSubscription?.status === "active" ? "is-active" : billingSubscription?.status === "trialing" ? "is-trial" : billingSubscription?.status === "past_due" ? "is-past-due" : "is-free"}`}>
+                      <span aria-hidden="true" />
+                      {billingSubscription?.status === "active" ? "Active" : billingSubscription?.status === "trialing" ? "Trial" : billingSubscription?.status === "past_due" ? "Payment past due" : "Free plan"}
+                    </span>
+                    {billingSubscription?.amount > 0 ? <p className="settings-billing-price">INR {Number(billingSubscription.amount).toLocaleString("en-IN")} <span>/ 30 days</span></p> : null}
+                  </div>
+                </div>
+                <div className="settings-billing-current-meta">
+                  <div><span>Workspace</span><strong>{selectedBillingWorkspace?.name || "Workspace"}</strong></div>
+                  <div><span>Access through</span><strong>{billingSubscription?.currentPeriodEnd ? new Date(billingSubscription.currentPeriodEnd).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "No end date"}</strong></div>
+                  <Link className="btn btn-outline" href={`/dashboard/billing?workspaceId=${encodeURIComponent(billingWorkspaceId)}`}>View billing details</Link>
+                </div>
+              </section>
+
+              {availableBillingUpgrades.length === 0 ? (
+                <div className="settings-billing-highest">
+                  <CheckCircle2 size={20} />
+                  <div><strong>Your workspace is on the highest available plan</strong><p className="muted m-0 mt-1">Team includes unlimited projects, members, AI credits, and storage. Contact us for a custom enterprise plan.</p></div>
+                  <Link className="btn btn-outline" href="/contact">Contact sales</Link>
+                </div>
+              ) : (
+                <div className="settings-billing-upgrades">
+                  <div className="settings-billing-section-heading"><div><h4>Available upgrades</h4><p className="muted">Choose a higher tier for this workspace.</p></div></div>
+                  <div className="settings-billing-plan-grid">
+                  {availableBillingUpgrades.map((plan) => (
+                    <article className="settings-billing-upgrade" key={plan.id}>
+                      <div className="settings-billing-upgrade-top"><strong>{plan.name}</strong><span>INR {Number(plan.price).toLocaleString("en-IN")}<small> / 30 days</small></span></div>
+                      <p className="muted">{plan.description}</p>
+                      <ul>{plan.features.slice(0, 3).map((feature) => <li key={feature}><Check size={14} />{feature}</li>)}</ul>
+                      <button className="btn btn-primary" disabled={billingBusyPlan !== ""} onClick={() => changeBillingPlan(plan.id)} type="button">
+                        {billingBusyPlan === plan.id ? "Opening checkout..." : `Upgrade to ${plan.name}`}
+                      </button>
+                    </article>
+                  ))}
+                  </div>
+                </div>
+              )}
+              <p className="settings-billing-footnote">Each successful payment grants 30 days of access. Payment is processed securely by Razorpay.</p>
+            </>
+          ) : null}
         </div>
       )}
     </div>

@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, FileText, MessageSquare, Sparkles, X } from "lucide-react";
-import { AIMessage, UserMessage, TypingIndicator, ChatInput, ChatHistory, ContextPanel, ModelSelector, ExportMenu } from "@/components/ai-ui";
+import { ChevronLeft, ChevronRight, MessageSquare, Sparkles } from "lucide-react";
+import { AIMessage, UserMessage, TypingIndicator, ChatInput, ChatHistory, ModelSelector, ExportMenu } from "@/components/ai-ui";
 import { api } from "@/lib/api";
 import { toast } from "@/components/dashboard-ui";
 
@@ -11,7 +11,6 @@ const formatMessage = (message) => ({ ...message, id: message._id, type: message
 
 export default function AIChatPage() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [contextCollapsed, setContextCollapsed] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [conversations, setConversations] = useState([]);
   const [activeConversation, setActiveConversation] = useState(null);
@@ -19,6 +18,7 @@ export default function AIChatPage() {
   const [modelOptions, setModelOptions] = useState([]);
   const [modelAvailabilityMessage, setModelAvailabilityMessage] = useState("");
   const [inputValue, setInputValue] = useState("");
+  const [attachments, setAttachments] = useState([]);
   const [messages, setMessages] = useState([]);
   const [isGenerating, setIsGenerating] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(true);
@@ -29,6 +29,37 @@ export default function AIChatPage() {
   const requestRef = useRef(null);
   const pendingNewRef = useRef(false);
   const retryRef = useRef(null);
+
+  const handleAttachFiles = async (files) => {
+    const allowedExtensions = new Set(["txt", "md", "markdown", "json", "csv", "tsv", "js", "jsx", "ts", "tsx", "html", "css", "scss", "py", "java", "go", "rs", "sql", "yml", "yaml", "xml", "sh", "env", "log"]);
+    const accepted = [];
+    for (const file of files) {
+      if (attachments.length + accepted.length >= 5) {
+        toast("A message can include up to 5 files", "warning");
+        break;
+      }
+      const extension = file.name.split(".").pop()?.toLowerCase();
+      if (!allowedExtensions.has(extension)) {
+        toast(`${file.name}: choose a text, data, or source code file`, "warning");
+        continue;
+      }
+      if (file.size > 512 * 1024) {
+        toast(`${file.name}: files must be 512 KB or smaller`, "warning");
+        continue;
+      }
+      try {
+        const content = await file.text();
+        if (content.includes("\0")) {
+          toast(`${file.name}: this file is not readable as text`, "warning");
+          continue;
+        }
+        accepted.push({ id: crypto.randomUUID(), name: file.name, content });
+      } catch {
+        toast(`Could not read ${file.name}`, "error");
+      }
+    }
+    if (accepted.length) setAttachments((current) => [...current, ...accepted].slice(0, 5));
+  };
 
   const loadConversations = useCallback(async (search = "") => {
     const result = await api.ai.conversations(search);
@@ -134,7 +165,15 @@ export default function AIChatPage() {
   };
 
   const handleSendMessage = async (content, existingRequestId) => {
-    if (!content.trim() || isGenerating) return;
+    if ((!content.trim() && !attachments.length) || isGenerating) return;
+    const userPrompt = content.trim() || "Please review the attached file(s).";
+    let attachmentBudget = 14000;
+    const attachmentContext = attachments.map((file) => {
+      const excerpt = file.content.slice(0, attachmentBudget);
+      attachmentBudget -= excerpt.length;
+      return `Attached file: ${file.name}\n\n${excerpt}${excerpt.length < file.content.length ? "\n[File excerpt truncated to fit the chat context.]" : ""}`;
+    }).join("\n\n---\n\n");
+    const requestContent = attachmentContext ? `${userPrompt}\n\n--- Attached file context ---\n${attachmentContext}`.slice(0, 20000) : userPrompt;
     const conversationId = activeConversation;
     if (!selectedModel) { setInputValue(content); setError("No AI model is configured. Configure the backend AI provider to start a chat."); return; }
     if (!conversationId) {
@@ -142,26 +181,27 @@ export default function AIChatPage() {
       setError("Start a new chat before sending a message.");
       return;
     }
-    const requestId = existingRequestId || (retryRef.current?.content === content ? retryRef.current.requestId : crypto.randomUUID());
+    const requestId = existingRequestId || (retryRef.current?.content === requestContent ? retryRef.current.requestId : crypto.randomUUID());
     const tempId = `pending-${requestId}`;
     setError("");
     setInputValue("");
-    setMessages((previous) => [...previous, { id: tempId, type: "user", content, pending: true }]);
+    setMessages((previous) => [...previous, { id: tempId, type: "user", content: requestContent, pending: true }]);
     setIsGenerating(true);
     const controller = new AbortController();
     requestRef.current = controller;
     try {
-      const result = await api.ai.sendMessage({ conversationId, content, model: selectedModel, requestId }, { signal: controller.signal });
+      const result = await api.ai.sendMessage({ conversationId, content: requestContent, model: selectedModel, requestId }, { signal: controller.signal });
       if (activeRef.current !== conversationId) return;
       const { userMessage, assistant, conversation } = result.data;
       retryRef.current = null;
+      setAttachments([]);
       setMessages((previous) => [...previous.filter((message) => message.id !== tempId), formatMessage(userMessage), formatMessage(assistant)]);
       setConversations((previous) => [conversation, ...previous.filter((item) => item._id !== conversation._id)]);
     } catch (sendError) {
       if (sendError.name !== "AbortError" && activeRef.current === conversationId) {
         setMessages((previous) => previous.filter((message) => message.id !== tempId));
-        setInputValue(content);
-        retryRef.current = { content, requestId };
+        setInputValue(userPrompt);
+        retryRef.current = { content: requestContent, requestId };
         setError(sendError.message);
       } else if (sendError.name === "AbortError" && activeRef.current === conversationId) {
         setMessages((previous) => previous.filter((message) => message.id !== tempId));
@@ -207,9 +247,19 @@ export default function AIChatPage() {
   const handleDislike = () => toast("Feedback is not saved yet", "info");
 
   const handleExport = (format) => {
-    if (format === "pdf") { toast("PDF export is unavailable", "info"); return; }
     const conversation = conversations.find((item) => item._id === activeConversation);
     const title = conversation?.title || "conversation";
+    if (!messages.length) { toast("There are no messages to export yet", "info"); return; }
+    if (format === "pdf") {
+      const printWindow = window.open("", "_blank", "width=900,height=700");
+      if (!printWindow) { toast("Allow pop-ups for this site to export the PDF", "warning"); return; }
+      const escapeHtml = (text) => text.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
+      const transcript = messages.map((message) => `<article><h2>${message.type === "user" ? "You" : "Assistant"}</h2><div>${escapeHtml(message.content || "")}</div></article>`).join("");
+      printWindow.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>body{font:14px/1.6 Inter,Arial,sans-serif;color:#202124;max-width:760px;margin:40px auto;padding:0 24px}h1{font-size:24px;border-bottom:1px solid #ddd;padding-bottom:14px;margin-bottom:24px}article{break-inside:avoid;margin:0 0 22px}h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#666;margin:0 0 6px}article div{white-space:pre-wrap;overflow-wrap:anywhere} @page{margin:18mm} @media print{body{margin:0;max-width:none}}</style></head><body><h1>${escapeHtml(title)}</h1>${transcript}<script>window.addEventListener('load',()=>{window.focus();window.print()})<\/script></body></html>`);
+      printWindow.document.close();
+      toast("In the print window, choose Save as PDF", "info");
+      return;
+    }
     const body = messages.map((message) => `${message.type === "user" ? "User" : "Assistant"}: ${message.content}`).join("\n\n");
     const markdown = messages.map((message) => `### ${message.type === "user" ? "User" : "Assistant"}\n\n${message.content}`).join("\n\n");
     const content = format === "txt" ? body : `# ${title}\n\n${markdown}`;
@@ -227,7 +277,7 @@ export default function AIChatPage() {
 
   return <div className="ai-chat-workspace" style={{ display: "flex", height: "calc(100vh - 64px - 56px)", margin: "-28px", overflow: "hidden", position: "relative", isolation: "isolate" }}>
     {!sidebarCollapsed && <div className="ai-chat-history-column" style={{ flex: "0 0 260px", width: 260, minWidth: 260, height: "100%", position: "relative", zIndex: 2, overflow: "hidden", pointerEvents: "auto" }}><ChatHistory conversations={conversations.map((item) => ({ ...item, id: item._id, updatedAt: item.updatedAt }))} folders={folders} activeId={activeConversation} onSelect={handleSelectConversation} onNew={handleNewChat} search={searchQuery} onSearch={setSearchQuery} collapsed={sidebarCollapsed} /></div>}
-    <div className="ai-chat-main-column" style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0, position: "relative", zIndex: 0, borderLeft: sidebarCollapsed ? "none" : "1px solid var(--border)", borderRight: contextCollapsed ? "none" : "1px solid var(--border)" }}>
+    <div className="ai-chat-main-column" style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0, position: "relative", zIndex: 0, borderLeft: sidebarCollapsed ? "none" : "1px solid var(--border)" }}>
       <div className="ai-chat-topbar" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 20px", borderBottom: "1px solid var(--border)", background: "var(--card)" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
           <button className="ai-chat-icon-button" onClick={() => setSidebarCollapsed(!sidebarCollapsed)} type="button" aria-label="Toggle chat history" style={{ width: 32, height: 32, borderRadius: 8, background: "var(--surface)", border: "none", cursor: "pointer", display: "grid", placeItems: "center", color: "var(--muted)" }}>{sidebarCollapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}</button>
@@ -248,19 +298,9 @@ export default function AIChatPage() {
         <div ref={messagesEndRef} />
       </div>
       <div className="ai-chat-composer-shell" style={{ padding: "16px 20px", borderTop: "1px solid var(--border)", background: "var(--card)" }}>
-        <ChatInput value={inputValue} onChange={setInputValue} onSend={handleSendMessage} onAttach={() => toast("File attachment is not connected", "info")} onVoice={() => toast("Voice input is not connected", "info")} isGenerating={isGenerating} onStop={() => requestRef.current?.abort()} placeholder="Ask AI anything about your code..." suggestions={suggestions} />
+        <ChatInput value={inputValue} onChange={setInputValue} onSend={handleSendMessage} onAttach={handleAttachFiles} attachments={attachments} onRemoveAttachment={(id) => setAttachments((current) => current.filter((file) => file.id !== id))} isGenerating={isGenerating} onStop={() => requestRef.current?.abort()} placeholder="Ask AI anything about your code..." suggestions={suggestions} />
         <div style={{ textAlign: "center", marginTop: 8, fontSize: 11, color: "var(--soft)" }}>AI can make mistakes. Review generated code carefully.</div>
       </div>
     </div>
-    {!contextCollapsed ? <div className="ai-chat-context-column" style={{ width: 280, padding: 16, overflowY: "auto", background: "var(--surface)" }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}><span style={{ fontSize: 13, fontWeight: 700, color: "var(--text)" }}>Context</span><button onClick={() => setContextCollapsed(true)} type="button" aria-label="Collapse context" style={{ border: 0, background: "transparent", color: "var(--muted)" }}><X size={14} /></button></div>
-      <ContextPanel />
-      <p style={{ fontSize: 12, color: "var(--muted)", lineHeight: 1.5 }}>Project and repository context are not connected. The assistant only receives messages in this conversation.</p>
-      <div style={{ marginTop: 16, fontSize: 11, color: "var(--soft)" }}><FileText size={13} /> Context attachments are unavailable.</div>
-      <div style={{ marginTop: 18 }}>
-        <div style={{ fontSize: 11, fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.08em", color: "var(--soft)", marginBottom: 8 }}>Quick Actions</div>
-        {["Explain the code I provide", "Help document the code I provide", "Review the code I provide for security issues"].map((prompt) => <button key={prompt} onClick={() => setInputValue(prompt)} type="button" style={{ display: "block", width: "100%", marginBottom: 6, padding: "8px 12px", background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, cursor: "pointer", fontSize: 12, color: "var(--text)", textAlign: "left" }}>{prompt}</button>)}
-      </div>
-    </div> : <button onClick={() => setContextCollapsed(false)} aria-label="Expand context" type="button" style={{ width: 24, border: 0, background: "var(--card)", color: "var(--muted)" }}><ChevronRight size={14} /></button>}
   </div>;
 }

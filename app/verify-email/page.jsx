@@ -13,6 +13,8 @@ function VerifyEmailContent() {
   const params = useSearchParams();
   const email = params.get("email") || "";
   const token = params.get("token") || "";
+  const requestedNext = params.get("next") || "";
+  const nextPath = requestedNext.startsWith("/") && !requestedNext.startsWith("//") ? requestedNext : "";
   const [invite, setInvite] = useState("");
 
   const [verified, setVerified] = useState(false);
@@ -67,12 +69,12 @@ function VerifyEmailContent() {
           <>
             <h3 className="h3">Email Verified Successfully</h3>
             <p className="muted">You can now sign in to your workspace.</p>
-            <Link className="btn btn-primary auth-submit" href={invite ? `/login#invite=${encodeURIComponent(invite)}` : "/login"}>Continue to Login</Link>
+            <Link className="btn btn-primary auth-submit" href={invite ? `/login#invite=${encodeURIComponent(invite)}` : nextPath ? `/login?next=${encodeURIComponent(nextPath)}` : "/login"}>Continue to Login</Link>
           </>
         ) : error ? (
           <>
             <p style={{ color: "var(--danger)" }}>{error}</p>
-            <Link className="btn btn-outline" href={invite ? `/login#invite=${encodeURIComponent(invite)}` : "/login"}>Back to Login</Link>
+            <Link className="btn btn-outline" href={invite ? `/login#invite=${encodeURIComponent(invite)}` : nextPath ? `/login?next=${encodeURIComponent(nextPath)}` : "/login"}>Back to Login</Link>
           </>
         ) : token ? (
           <p className="muted">Verifying your email...</p>

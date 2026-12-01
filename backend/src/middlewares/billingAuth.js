@@ -14,7 +14,8 @@ export const requireWorkspaceBillingAccess = asyncHandler(
 
     const member = await WorkspaceMember.findOne({
       workspace: workspaceId,
-      user: userId
+      user: userId,
+      status: "active"
     });
 
     if (!member) {

@@ -115,7 +115,7 @@ export function ToastContainer() {
 }
 
 // ─── Confirm Dialog ────────────────────────────────────────────
-export function ConfirmDialog({ open, title, description, confirmLabel = "Confirm", danger = false, onConfirm, onCancel }) {
+export function ConfirmDialog({ open, title, description, confirmLabel = "Confirm", danger = false, onConfirm, onCancel, children, confirmDisabled = false }) {
   if (!open) return null;
   return (
     <div className="dialog-overlay" onClick={onCancel}>
@@ -124,13 +124,15 @@ export function ConfirmDialog({ open, title, description, confirmLabel = "Confir
           <p className="font-extrabold text-lg m-0 mb-2">{title}</p>
           <p className="muted m-0 text-sm">{description}</p>
         </div>
+        {children ? <div className="confirm-dialog-content">{children}</div> : null}
         <div className="flex gap-3 justify-end">
           <button className="btn btn-outline min-h-10" onClick={onCancel} type="button">Cancel</button>
           <button
             className="btn btn-primary min-h-10"
             onClick={onConfirm}
             type="button"
-            style={{ background: danger ? "var(--danger)" : undefined }}
+            disabled={confirmDisabled}
+            style={{ background: danger ? "var(--danger)" : undefined, opacity: confirmDisabled ? 0.55 : undefined, cursor: confirmDisabled ? "not-allowed" : undefined }}
           >
             {confirmLabel}
           </button>

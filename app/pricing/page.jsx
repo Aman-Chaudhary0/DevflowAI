@@ -1,6 +1,7 @@
 import { BarChart3, Check } from "lucide-react";
 import Link from "next/link";
-import { PageHero, PricingCards } from "@/components/ui-blocks";
+import { PageHero } from "@/components/ui-blocks";
+import { PricingCards } from "@/components/pricing-cards";
 
 const rows = ["Projects", "AI reviews", "Analytics", "Team roles", "SSO"];
 const plans = ["Free", "Pro", "Team", "Enterprise"];
@@ -12,12 +13,9 @@ export default function PricingPage() {
       <PageHero
         eyebrow="Pricing"
         title="Flexible plans for AI-powered teams."
-        description="Choose a plan that fits your current workflow, then scale into team controls, analytics, and enterprise security."
+        description="Choose a plan that fits your current workflow, then scale into team controls, analytics, and enterprise security. Paid checkout grants 30 days of workspace access."
       >
-        <div className="row card card-pad" style={{ gap: 8, padding: 8 }}>
-          <button className="btn btn-primary" type="button">Monthly</button>
-          <button className="btn btn-ghost" type="button">Yearly</button>
-        </div>
+        <p className="muted m-0">Prices are in INR. Each paid checkout grants 30 days of access.</p>
       </PageHero>
 
       <section className="section-tight">

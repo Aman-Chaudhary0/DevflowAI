@@ -10,6 +10,9 @@ if (!RAZORPAY_KEY_ID || !RAZORPAY_KEY_SECRET) {
 }
 
 function getAuthHeader() {
+  if (!RAZORPAY_KEY_ID || !RAZORPAY_KEY_SECRET) {
+    throw new ApiError(503, "Razorpay is not configured. Add the Razorpay test credentials to the backend environment.");
+  }
   const credentials = Buffer.from(`${RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`).toString("base64");
   return `Basic ${credentials}`;
 }
@@ -42,12 +45,18 @@ async function razorpayRequest(method, path, body = null) {
 }
 
 export const razorpayProvider = {
-  async createOrder(customerId, planAmount, planId, workspaceId) {
+  getKeyId() {
+    if (!RAZORPAY_KEY_ID || !RAZORPAY_KEY_SECRET) {
+      throw new ApiError(503, "Razorpay is not configured. Add the Razorpay test credentials to the backend environment.");
+    }
+    return RAZORPAY_KEY_ID;
+  },
+
+  async createOrder(planAmount, planId, workspaceId) {
     const orderData = {
       amount: planAmount * 100, // Convert to paise
       currency: "INR",
-      customer_notify: 1,
-      description: `DevFlow AI - ${planId} plan`,
+      receipt: `df-${crypto.randomBytes(12).toString("hex")}`,
       notes: {
         workspace_id: workspaceId,
         plan_id: planId
@@ -59,13 +68,18 @@ export const razorpayProvider = {
   },
 
   async verifyPaymentSignature(orderId, paymentId, signature) {
+    if (!RAZORPAY_KEY_SECRET) {
+      throw new ApiError(503, "Razorpay is not configured. Add the Razorpay test credentials to the backend environment.");
+    }
     const body = `${orderId}|${paymentId}`;
     const expectedSignature = crypto
       .createHmac("sha256", RAZORPAY_KEY_SECRET)
       .update(body)
       .digest("hex");
 
-    if (expectedSignature !== signature) {
+    const expected = Buffer.from(expectedSignature, "hex");
+    const received = Buffer.from(String(signature || ""), "hex");
+    if (expected.length !== received.length || !crypto.timingSafeEqual(expected, received)) {
       throw new ApiError(401, "Invalid payment signature");
     }
 
@@ -74,6 +88,10 @@ export const razorpayProvider = {
 
   async getPayment(paymentId) {
     return razorpayRequest("GET", `/payments/${paymentId}`);
+  },
+
+  async getOrder(orderId) {
+    return razorpayRequest("GET", `/orders/${orderId}`);
   },
 
   async capturePayment(paymentId, amount) {
@@ -115,12 +133,17 @@ export const razorpayProvider = {
   },
 
   verifyWebhookSignature(body, signature) {
+    if (!RAZORPAY_WEBHOOK_SECRET) {
+      throw new ApiError(503, "Razorpay webhook secret is not configured");
+    }
     const expectedSignature = crypto
       .createHmac("sha256", RAZORPAY_WEBHOOK_SECRET)
       .update(body)
       .digest("hex");
 
-    if (expectedSignature !== signature) {
+    const expected = Buffer.from(expectedSignature, "hex");
+    const received = Buffer.from(String(signature || ""), "hex");
+    if (expected.length !== received.length || !crypto.timingSafeEqual(expected, received)) {
       throw new ApiError(401, "Invalid webhook signature");
     }
 

@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { Check, ChevronRight, Copy, Play, Search, Star } from "lucide-react";
-import { features, pricingPlans } from "@/lib/data";
+import { ChevronRight, Copy, Play, Search, Star } from "lucide-react";
+import { features } from "@/lib/data";
 import { HeaderCopy } from "@/components/header-copy";
 
 // PageHero is a component that renders a hero section for a page, displaying an optional eyebrow, title, description, and any child components passed to it.
@@ -32,37 +32,6 @@ export function FeatureGrid() {
     </div>
   );
 }
-
-// PricingCards is a component that renders a grid of pricing plan cards, each displaying the plan's name, description, price, features, and a call-to-action button. It supports a compact view that limits the number of displayed features.
-export function PricingCards({ compact = false }) {
-  return (
-    <div className="grid grid-4">
-      {pricingPlans.map((plan) => (
-        <article
-          className="card card-pad stack"
-          key={plan.name}
-          style={plan.popular ? { borderColor: "var(--primary)", transform: "translateY(-6px)" } : undefined}
-        >
-          <div className="row between">
-            <h3 className="h3">{plan.name}</h3>
-            {plan.popular ? <span className="badge">Popular</span> : null}
-          </div>
-          <p className="muted">{plan.description}</p>
-          <strong className="font-display" style={{ fontSize: 42 }}>{plan.price}</strong>
-          <div className="stack">
-            {(compact ? plan.features.slice(0, 3) : plan.features).map((feature) => (
-              <span className="row" key={feature} style={{ gap: 10 }}>
-                <Check color="var(--success)" size={18} /> {feature}
-              </span>
-            ))}
-          </div>
-          <Link className={`btn ${plan.popular ? "btn-primary" : "btn-outline"}`} href="/pricing">{plan.cta}</Link>
-        </article>
-      ))}
-    </div>
-  );
-}
-
 
 // DashboardPreview is a component that renders a mock dashboard interface, displaying key metrics, a terminal output, and cards for AI responses and code reviews. It simulates a real-time dashboard experience for users to visualize their workflow and performance statistics.
 export function DashboardPreview() {
