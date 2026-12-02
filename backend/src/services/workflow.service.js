@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { createHash } from "node:crypto";
 import Workflow from "../models/Workflow.js";
 import WorkflowRun from "../models/WorkflowRun.js";
 import Workspace from "../models/Workspace.js";
@@ -10,6 +11,127 @@ import Activity from "../models/Activity.js";
 import { ApiError } from "../utils/ApiError.js";
 import { isAllowedActionType, isAllowedConditionField, isValidTriggerType, isValidWorkflowEvent } from "../config/workflow-registry.js";
 import { addWorkflowJob } from "../queues/workflow.queue.js";
+import { validateWorkflowGraph } from "./workflow-execution.service.js";
+
+function assertGraphValidForExecution(workflow) {
+  if (!workflow.graph?.nodes?.length) return;
+  const validation = validateWorkflowGraph(workflow.graph);
+  if (!validation.valid) throw new ApiError(400, "Workflow graph is invalid", validation.errors);
+}
+
+function stableValue(value) {
+  if (value instanceof Date) return value.toISOString();
+  if (value?._bsontype === "ObjectId") return value.toString();
+  if (Array.isArray(value)) return value.map(stableValue);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, stableValue(value[key])]));
+  }
+  return value;
+}
+
+export function getWorkflowDefinitionHash(workflow) {
+  const definition = workflow.graph?.nodes?.length
+    ? { graph: workflow.graph, executionSettings: workflow.executionSettings || {} }
+    : { trigger: workflow.trigger, conditions: workflow.conditions || [], actions: workflow.actions || [], executionSettings: workflow.executionSettings || {} };
+  return createHash("sha256").update(JSON.stringify(stableValue(definition))).digest("hex");
+}
+
+const AUTOMATIC_WORKFLOW_EVENTS = new Set([
+  "project.created",
+  "project.updated",
+  "task.created",
+  "task.status_changed",
+  "task.assigned"
+]);
+
+function isObjectId(value) {
+  return mongoose.isValidObjectId(value);
+}
+
+export async function dispatchWorkflowEvent({ event, entityId, workspaceId, projectId, actorId, occurredAt, data = {} }) {
+  if (!AUTOMATIC_WORKFLOW_EVENTS.has(event) || !isObjectId(entityId) || !isObjectId(workspaceId) || !isObjectId(projectId)) {
+    return { queued: 0, skipped: true };
+  }
+
+  const safeData = {};
+  for (const key of ["title", "description", "status", "previousStatus", "priority", "assigneeId", "previousAssignee", "projectName", "projectSlug"]) {
+    const value = data[key];
+    if (["string", "number", "boolean"].includes(typeof value) || value === null) safeData[key] = value;
+  }
+  const occurred = occurredAt instanceof Date ? occurredAt : new Date(occurredAt || Date.now());
+  if (Number.isNaN(occurred.getTime())) return { queued: 0, skipped: true };
+
+  const payload = {
+    event,
+    type: event.startsWith("task.") ? "task" : "project",
+    entityId: String(entityId),
+    ...(event.startsWith("task.") ? { taskId: String(entityId) } : { projectId: String(entityId) }),
+    workspaceId: String(workspaceId),
+    projectId: String(projectId),
+    occurredAt: occurred.toISOString(),
+    ...safeData
+  };
+  const eventKey = createHash("sha256").update(`${event}:${entityId}:${occurred.toISOString()}:${JSON.stringify(stableValue(safeData))}`).digest("hex");
+  let candidates;
+  try {
+    candidates = await Workflow.find({
+      workspace: workspaceId,
+      status: "active",
+      "trigger.type": "internal",
+      "trigger.event": event,
+      "trigger.enabled": true,
+      $or: [{ project: null }, { project: projectId }]
+    }).select("_id workspace project createdBy trigger executionSettings graph conditions actions status").lean();
+  } catch (error) {
+    console.error(`[workflow] failed to look up workflows for ${event}: ${error.message || error}`);
+    return { queued: 0, skipped: false, error: true };
+  }
+
+  let queued = 0;
+  for (const workflow of candidates) {
+    try {
+      assertGraphValidForExecution(workflow);
+      const scopedEventKey = createHash("sha256").update(`${workflow._id}:${eventKey}`).digest("hex");
+      const run = await WorkflowRun.create({
+        workflow: workflow._id,
+        workspace: workflow.workspace,
+        project: workflow.project || projectId,
+        triggeredBy: isObjectId(actorId) ? actorId : workflow.createdBy,
+        triggerType: "internal",
+        triggerPayload: payload,
+        status: "pending",
+        startedAt: occurred,
+        idempotencyKey: `event:${scopedEventKey}`,
+        eventKey: scopedEventKey,
+        workflowDefinitionHash: getWorkflowDefinitionHash(workflow)
+      });
+
+      try {
+        await addWorkflowJob(run._id, {
+          workflowId: workflow._id,
+          workspaceId: workflow.workspace,
+          userId: run.triggeredBy,
+          runId: run._id,
+          payload,
+          triggerType: "internal"
+        });
+        queued += 1;
+      } catch (error) {
+        const completedAt = new Date();
+        await WorkflowRun.updateOne({ _id: run._id, status: "pending" }, {
+          $set: { status: "failed", completedAt, duration: Math.max(0, completedAt - occurred), error: `Workflow queue unavailable: ${error.message || "queue error"}` }
+        });
+        await Workflow.findByIdAndUpdate(workflow._id, { $set: { lastRunAt: completedAt }, $inc: { totalRuns: 1, failedRuns: 1 } });
+      }
+    } catch (error) {
+      if (error?.code !== 11000) {
+        console.error(`[workflow] failed to dispatch ${event} for workflow ${workflow._id}: ${error.message || error}`);
+      }
+    }
+  }
+
+  return { queued, skipped: false };
+}
 
 function normalizeQueryValue(value, fallback = undefined) {
   if (value === undefined || value === null || value === "") return fallback;
@@ -156,7 +278,7 @@ export function validateWorkflowDefinition(workflow) {
 async function assertWorkflowPermission(userId, workflow, action = "view") {
   if (!workflow) throw new ApiError(404, "Workflow not found");
 
-  const workspaceRole = await getWorkspaceRoleForUser(userId, workflow.workspace);
+  const workspaceRole = await getWorkspaceRoleForUser(userId, workflow.workspace?._id || workflow.workspace);
   if (!workspaceRole) {
     throw new ApiError(403, "You do not have access to this workflow");
   }
@@ -243,10 +365,12 @@ export async function createWorkflowForUser(user, input = {}) {
     },
     conditions: Array.isArray(input.conditions) ? input.conditions : [],
     actions: Array.isArray(input.actions) ? input.actions : [],
+    graph: input.graph || { version: 1, nodes: [], edges: [] },
     executionSettings: input.executionSettings || { timeoutMs: 60000, maxActions: 10, stopOnFailure: true }
   };
 
   validateWorkflowDefinition(payload);
+  if (payload.status === "active") assertGraphValidForExecution(payload);
 
   const workflow = await Workflow.create(payload);
   return toWorkflowResponse(await workflow.populate([
@@ -294,6 +418,15 @@ export async function updateWorkflowForUser(user, workflowId, input = {}) {
   const nextData = { ...workflow.toObject() };
   if (input.name !== undefined) nextData.name = String(input.name).trim();
   if (input.description !== undefined) nextData.description = String(input.description).trim();
+  if (input.project !== undefined) {
+    if (input.project) {
+      const projectAccess = await getProjectAccessForUser(user._id, input.project);
+      if (String(projectAccess.project.workspace) !== String(workflow.workspace)) {
+        throw new ApiError(400, "Project does not belong to this workspace");
+      }
+    }
+    nextData.project = input.project || null;
+  }
   if (input.status !== undefined) nextData.status = input.status;
   if (input.trigger !== undefined) nextData.trigger = {
     type: input.trigger.type || workflow.trigger.type,
@@ -303,9 +436,11 @@ export async function updateWorkflowForUser(user, workflowId, input = {}) {
   };
   if (input.conditions !== undefined) nextData.conditions = input.conditions;
   if (input.actions !== undefined) nextData.actions = input.actions;
+  if (input.graph !== undefined) nextData.graph = input.graph;
   if (input.executionSettings !== undefined) nextData.executionSettings = input.executionSettings;
 
   validateWorkflowDefinition(nextData);
+  if (nextData.status === "active") assertGraphValidForExecution(nextData);
 
   workflow.set({ ...nextData, updatedBy: user._id });
   await workflow.save();
@@ -331,6 +466,8 @@ export async function transitionWorkflowStatusForUser(user, workflowId, status) 
   if (!workflow.status || !["draft", "active", "paused", "archived"].includes(status)) {
     throw new ApiError(400, "Invalid workflow status");
   }
+
+  if (status === "active") assertGraphValidForExecution(workflow);
 
   workflow.status = status;
   workflow.updatedBy = user._id;
@@ -398,6 +535,7 @@ export async function getWorkflowRunForUser(userId, workflowId, runId) {
 export async function runWorkflowForUser(user, workflowId, options = {}) {
   const workflow = await Workflow.findById(workflowId).lean();
   if (!workflow) throw new ApiError(404, "Workflow not found");
+  await assertWorkflowPermission(user._id, workflow, "run");
 
   const accessible = await getAccessibleWorkspaceIdsForUser(user._id);
   if (!accessible.some((id) => id.toString() === workflow.workspace.toString())) {
@@ -417,10 +555,11 @@ export async function runWorkflowForUser(user, workflowId, options = {}) {
 
   const triggerType = options.triggerType || "manual";
   const payload = options.payload || {};
+  assertGraphValidForExecution(workflow);
   const idempotencyKey = options.idempotencyKey || `workflow:${workflow._id}:${user._id}:${Date.now()}`;
-  const existingRunning = await WorkflowRun.findOne({ workflow: workflow._id, status: "running", idempotencyKey }).lean();
-  if (existingRunning) {
-    throw new ApiError(409, "A similar workflow run is still in progress");
+  const existingRun = await WorkflowRun.findOne({ workflow: workflow._id, status: { $in: ["pending", "running"] }, idempotencyKey }).lean();
+  if (existingRun) {
+    return { run: { id: existingRun._id.toString(), status: existingRun.status }, workflow: { id: workflow._id.toString(), name: workflow.name, status: workflow.status } };
   }
 
   const run = await WorkflowRun.create({
@@ -432,7 +571,8 @@ export async function runWorkflowForUser(user, workflowId, options = {}) {
     triggerPayload: payload,
     status: "pending",
     startedAt: new Date(),
-    idempotencyKey
+    idempotencyKey,
+    workflowDefinitionHash: getWorkflowDefinitionHash(workflow)
   });
 
   await addWorkflowJob(run._id, { workflowId: workflow._id, userId: user._id, runId: run._id, payload, triggerType });
@@ -441,6 +581,7 @@ export async function runWorkflowForUser(user, workflowId, options = {}) {
 
 export async function retryWorkflowRunForUser(user, workflowId, runId) {
   const workflow = await getWorkflowForUser(user._id, workflowId);
+  await assertWorkflowPermission(user._id, workflow, "run");
   const run = await WorkflowRun.findById(runId);
   if (!run || String(run.workflow) !== String(workflow._id)) {
     throw new ApiError(404, "Workflow run not found");
@@ -449,6 +590,20 @@ export async function retryWorkflowRunForUser(user, workflowId, runId) {
     throw new ApiError(400, "Only failed runs can be retried");
   }
 
+  const retryPrefix = `${run._id}:retry`;
+  const pendingRetry = await WorkflowRun.findOne({
+    workflow: workflow._id,
+    idempotencyKey: { $regex: `^${retryPrefix}` },
+    status: { $in: ["pending", "running"] }
+  }).sort({ attemptNumber: -1 }).lean();
+  if (pendingRetry) {
+    return { run: { id: pendingRetry._id.toString(), status: pendingRetry.status }, workflow: { id: workflow._id.toString(), name: workflow.name, status: workflow.status } };
+  }
+  const priorRetry = await WorkflowRun.findOne({ workflow: workflow._id, idempotencyKey: { $regex: `^${retryPrefix}` } }).sort({ attemptNumber: -1 }).lean();
+  const attemptNumber = Math.max(run.attemptNumber || 1, priorRetry?.attemptNumber || 1) + 1;
+  const workflowDefinitionHash = getWorkflowDefinitionHash(workflow);
+  const definitionUnchanged = Boolean(run.workflowDefinitionHash) && run.workflowDefinitionHash === workflowDefinitionHash;
+
   const retryRun = await WorkflowRun.create({
     workflow: workflow._id,
     workspace: workflow.workspace._id || workflow.workspace,
@@ -456,10 +611,14 @@ export async function retryWorkflowRunForUser(user, workflowId, runId) {
     triggeredBy: user._id,
     triggerType: "retry",
     triggerPayload: run.triggerPayload || {},
+    workflowDefinitionHash,
+    retryOf: definitionUnchanged ? (run.retryOf || run._id) : null,
+    nodeExecutions: definitionUnchanged ? (run.nodeExecutions || []).filter((node) => node.status === "success") : [],
+    actionResults: definitionUnchanged ? (run.actionResults || []) : [],
     status: "pending",
     startedAt: new Date(),
-    attemptNumber: run.attemptNumber + 1,
-    idempotencyKey: `${run._id}:retry`
+    attemptNumber,
+    idempotencyKey: `${retryPrefix}:${attemptNumber}`
   });
 
   await addWorkflowJob(retryRun._id, { workflowId: workflow._id, userId: user._id, runId: retryRun._id, payload: run.triggerPayload || {}, triggerType: "retry" });

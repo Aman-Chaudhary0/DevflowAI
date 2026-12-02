@@ -21,7 +21,6 @@ const integrationSchema = new mongoose.Schema(
         "github",
         "slack",
         "discord",
-        "vercel",
         "openai",
         "gemini",
         "google",

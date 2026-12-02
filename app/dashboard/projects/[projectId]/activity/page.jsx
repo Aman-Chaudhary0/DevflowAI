@@ -2,7 +2,7 @@
 
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { Activity, Bot, CheckCircle2, Download, GitCommit, Rocket, Search, Upload, UserPlus } from "lucide-react";
+import { Activity, Bot, CheckCircle2, Download, GitCommit, Search, Upload, UserPlus } from "lucide-react";
 import { EmptyState, FilterBar, PageHeader, toast } from "@/components/dashboard-ui";
 import { Crumb } from "@/components/workspace-primitives";
 import { getProjectByKey } from "@/lib/dashboard-data";
@@ -13,7 +13,6 @@ const typeFilters = [
   { label: "All", value: "all" },
   { label: "AI", value: "ai" },
   { label: "Git", value: "git" },
-  { label: "Deploy", value: "deploy" },
   { label: "Tasks", value: "task" },
   { label: "Files", value: "file" },
   { label: "Team", value: "team" }
@@ -21,11 +20,11 @@ const typeFilters = [
 
 const iconMap = {
   bot: Bot, "git-merge": Activity, "git-commit": GitCommit,
-  rocket: Rocket, "check-circle": CheckCircle2, upload: Upload, "user-plus": UserPlus
+  "check-circle": CheckCircle2, upload: Upload, "user-plus": UserPlus
 };
 
 const colorMap = {
-  ai: "var(--purple)", git: "var(--primary)", deploy: "var(--success)",
+  ai: "var(--purple)", git: "var(--primary)",
   task: "var(--warning)", file: "var(--info)", team: "var(--pink)"
 };
 
@@ -139,8 +138,8 @@ export default function ProjectActivityPage() {
       </PageHeader>
 
       {/* Stats */}
-      <div className="dash-grid-3">
-        {[["Total Events", activity.length, "var(--primary)"], ["AI Actions", activity.filter((a) => a.type === "ai").length, "var(--purple)"], ["Deployments", activity.filter((a) => a.type === "deploy").length, "var(--success)"]].map(([label, val, color]) => (
+      <div className="dash-grid-2">
+        {[["Total Events", activity.length, "var(--primary)"], ["AI Actions", activity.filter((a) => a.type === "ai").length, "var(--purple)"]].map(([label, val, color]) => (
           <div key={label} className="stat-card" style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
             <div style={{ width: 44, height: 44, borderRadius: 12, background: `color-mix(in srgb, ${color} 15%, transparent)`, display: "grid", placeItems: "center", flexShrink: 0 }}>
               <Activity size={20} color={color} />

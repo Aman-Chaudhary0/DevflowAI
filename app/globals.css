@@ -3683,255 +3683,13 @@ select {
 }
 
 .project-progress-card,
-.project-task-card,
-.deployment-create-layout {
+.project-task-card {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(250px, 300px);
   align-items: start;
   gap: 20px;
   width: min(100%, 1020px);
   margin: 24px auto 0;
-}
-
-.deployment-create-card {
-  min-width: 0;
-  padding: clamp(20px, 3vw, 30px);
-}
-
-.deployment-create-card-heading {
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  padding-bottom: 20px;
-  border-bottom: 1px solid var(--border);
-}
-
-.deployment-create-heading-icon {
-  display: grid;
-  width: 44px;
-  height: 44px;
-  flex: 0 0 auto;
-  place-items: center;
-  border: 1px solid color-mix(in srgb, var(--primary) 25%, var(--border));
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--primary) 9%, transparent);
-  color: var(--primary);
-}
-
-.deployment-create-card-heading h2 {
-  margin: 0;
-  font-size: 17px;
-  letter-spacing: -0.02em;
-}
-
-.deployment-create-card-heading p {
-  margin: 4px 0 0;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.deployment-create-form {
-  display: grid;
-  gap: 22px;
-  padding-top: 22px;
-}
-
-.deployment-create-field {
-  display: grid;
-  min-width: 0;
-  gap: 8px;
-}
-
-.deployment-create-field > label {
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 650;
-}
-
-.deployment-create-field > label span {
-  margin-left: 6px;
-  color: var(--soft);
-  font-size: 11px;
-  font-weight: 500;
-}
-
-.deployment-create-field .input {
-  min-width: 0;
-  min-height: 46px;
-}
-
-.deployment-create-field > small {
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1.5;
-}
-
-.deployment-create-fields-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-}
-
-.deployment-field-state {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-height: 46px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 10px 12px;
-  background: color-mix(in srgb, var(--bg-soft) 85%, transparent);
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.deployment-field-state svg {
-  flex: 0 0 auto;
-  color: var(--primary);
-}
-
-.deployment-field-state.warning {
-  align-items: flex-start;
-  flex-direction: column;
-  border-color: color-mix(in srgb, var(--warning) 32%, var(--border));
-  background: color-mix(in srgb, var(--warning) 7%, var(--card));
-}
-
-.deployment-field-state.warning a {
-  color: var(--primary);
-  font-weight: 650;
-}
-
-.deployment-field-state.muted-state {
-  color: var(--soft);
-}
-
-.deployment-create-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  border-top: 1px solid var(--border);
-  padding-top: 18px;
-}
-
-.deployment-create-actions .btn-primary {
-  gap: 9px;
-}
-
-.deployment-create-actions .btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-  transform: none;
-}
-
-.deployment-summary-card {
-  position: sticky;
-  top: 88px;
-  display: grid;
-  gap: 18px;
-  padding: 22px;
-}
-
-.deployment-summary-heading {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-}
-
-.deployment-summary-heading svg {
-  color: var(--primary);
-}
-
-.deployment-summary-heading h2 {
-  margin: 0;
-  font-size: 14px;
-}
-
-.deployment-summary-status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border-radius: 9px;
-  padding: 10px 11px;
-  background: color-mix(in srgb, var(--bg-soft) 85%, transparent);
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 650;
-}
-
-.deployment-summary-status > span {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--soft);
-}
-
-.deployment-summary-status > span.ready {
-  background: var(--success);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 14%, transparent);
-}
-
-.deployment-summary-card dl {
-  display: grid;
-  gap: 0;
-  margin: 0;
-}
-
-.deployment-summary-card dl > div {
-  display: grid;
-  gap: 4px;
-  padding: 11px 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-}
-
-.deployment-summary-card dt {
-  color: var(--muted);
-  font-size: 11px;
-}
-
-.deployment-summary-card dd {
-  overflow-wrap: anywhere;
-  margin: 0;
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.deployment-summary-card > p {
-  margin: 0;
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1.55;
-}
-
-@media (max-width: 900px) {
-  .deployment-create-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .deployment-summary-card {
-    position: static;
-  }
-}
-
-@media (max-width: 560px) {
-  .deployment-create-fields-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .deployment-create-actions {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .deployment-create-actions .btn {
-    width: 100%;
-  }
-}
-
-.project-deployment-card {
-  min-height: 218px;
 }
 
 .project-progress-summary {
@@ -3954,9 +3712,6 @@ select {
   border-bottom: 0;
 }
 
-.project-deployment-card > p {
-  margin-top: auto;
-}
 
 .project-files-card,
 .project-commits-card {
@@ -11398,7 +11153,6 @@ a.dashboard-notification:hover .dashboard-notification-copy strong {
   background: color-mix(in srgb, var(--warning) 11%, var(--card));
   color: var(--warning);
 }
-.project-deployment-action { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; margin-top: 2px; font-size: 12px; }
 @media (max-width: 520px) {
   .project-ai-action-copy small { white-space: normal; }
 }

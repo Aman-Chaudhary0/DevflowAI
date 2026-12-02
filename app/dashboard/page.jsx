@@ -13,7 +13,6 @@ import {
   FolderOpen,
   Github,
   Plus,
-  Rocket,
   Server,
   Sparkles,
   Upload,
@@ -362,7 +361,6 @@ export default function DashboardPage() {
               </div>
             </StatCard>
             <StatCard label="Storage" value={storageUsage.value} suffix={storageUsage.unit} delta="Used by project files" trend="neutral" icon={Server} iconBg="color-mix(in srgb, var(--info) 15%, transparent)" />
-            <StatCard label="Deployments" value={(summary?.deploymentCount ?? 0).toLocaleString()} delta={summary?.latestDeploymentAt ? `Last ${formatActivityAge(summary.latestDeploymentAt)}` : "No deployments yet"} trend="neutral" icon={Rocket} iconBg="color-mix(in srgb, var(--success) 15%, transparent)" />
             <StatCard label="Team Members" value={(summary?.teamMemberCount ?? 0).toLocaleString()} delta="Across your workspaces" trend="neutral" icon={Users} iconBg="color-mix(in srgb, var(--pink) 15%, transparent)">
               <AvatarGroup members={teamMembers} max={4} size={28} />
             </StatCard>

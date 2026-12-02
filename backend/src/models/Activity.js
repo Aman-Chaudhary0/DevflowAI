@@ -22,7 +22,7 @@ const activitySchema = new mongoose.Schema(
     },
     entityType: {
       type: String,
-      enum: ["workspace", "project", "task", "document", "file", "user"],
+      enum: ["workspace", "project", "task", "document", "file", "user", "workflow"],
       required: true
     },
     entityId: {
@@ -50,6 +50,10 @@ const activitySchema = new mongoose.Schema(
 activitySchema.index({ workspace: 1, createdAt: -1 });
 activitySchema.index({ project: 1, createdAt: -1 });
 activitySchema.index({ actor: 1, createdAt: -1 });
+activitySchema.index(
+  { "metadata.workflowNodeExecutionKey": 1 },
+  { unique: true, partialFilterExpression: { "metadata.workflowNodeExecutionKey": { $type: "string" } } }
+);
 
 const Activity = mongoose.model("Activity", activitySchema);
 

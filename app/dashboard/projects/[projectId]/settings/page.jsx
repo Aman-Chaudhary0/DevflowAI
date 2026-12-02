@@ -10,7 +10,6 @@ import { api } from "@/lib/api";
 const tabs = ["General", "Git", "Notifications", "Danger Zone"];
 const notificationOptions = [
   ["email", "Email notifications", "Receive project updates by email"],
-  ["deployments", "Deployment alerts", "Know when deployments succeed or fail"],
   ["reviews", "Pull request reviews", "Get notified when a review is requested"],
   ["tasks", "Task assignments", "Get notified when you are assigned a task"]
 ];

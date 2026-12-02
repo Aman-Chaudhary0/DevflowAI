@@ -16,7 +16,6 @@ import {
   Bug,
   FileText,
   FolderOpen,
-  Globe,
   Github,
   HelpCircle,
   History,
@@ -100,12 +99,6 @@ const githubNav = [
   { label: "Issues", href: "/dashboard/github/issues", icon: Github }
 ];
 
-const deploymentNav = [
-  { label: "Deployments", href: "/dashboard/deployments", icon: Rocket },
-  { label: "Domains", href: "/dashboard/deployments/domains", icon: Globe },
-  { label: "Workflows", href: "/dashboard/workflows", icon: Workflow }
-];
-
 const teamNav = [
   { label: "Overview", href: "/dashboard/team", icon: Users },
   { label: "Members", href: "/dashboard/team/members", icon: Users },
@@ -139,7 +132,6 @@ export default function DashboardLayout({ children }) {
   const showTeamNav = pathname.startsWith("/dashboard/team");
   const showEditorNav = pathname.startsWith("/dashboard/editor");
   const showGithubNav = pathname.startsWith("/dashboard/github");
-  const showDeploymentNav = pathname.startsWith("/dashboard/deployments") || pathname.startsWith("/dashboard/workflows");
 
   useEffect(() => {
     function handleSearchShortcut(event) {
@@ -425,19 +417,6 @@ export default function DashboardLayout({ children }) {
             <div className="sidebar-divider" />
             {!isCollapsed ? <span className="sidebar-section">GitHub</span> : null}
             {githubNav.map(({ label, href, icon: Icon }) => (
-              <Link className={`sidebar-item ${pathname === href ? "active" : ""}`} href={href} key={href} title={isCollapsed ? label : undefined} onClick={mobile ? () => setMobileOpen(false) : undefined}>
-                <Icon size={18} className="shrink-0" />
-                {!isCollapsed ? <span className="sidebar-label">{label}</span> : null}
-              </Link>
-            ))}
-          </>
-        ) : null}
-
-        {showDeploymentNav ? (
-          <>
-            <div className="sidebar-divider" />
-            {!isCollapsed ? <span className="sidebar-section">Developer</span> : null}
-            {deploymentNav.map(({ label, href, icon: Icon }) => (
               <Link className={`sidebar-item ${pathname === href ? "active" : ""}`} href={href} key={href} title={isCollapsed ? label : undefined} onClick={mobile ? () => setMobileOpen(false) : undefined}>
                 <Icon size={18} className="shrink-0" />
                 {!isCollapsed ? <span className="sidebar-label">{label}</span> : null}

@@ -1,7 +1,14 @@
 export const WORKFLOW_TRIGGER_TYPES = ["manual", "internal", "github"];
-export const INTERNAL_WORKFLOW_EVENTS = ["task.created", "task.completed", "project.created", "project.updated", "workflow.manual_triggered"];
+export const INTERNAL_WORKFLOW_EVENTS = [
+  "task.created",
+  "task.completed", // Retained for previously saved workflow definitions.
+  "task.status_changed",
+  "task.assigned",
+  "project.created",
+  "project.updated"
+];
 export const GITHUB_WORKFLOW_EVENTS = ["pull_request.opened", "pull_request.merged", "push", "issue.created"];
-export const ALLOWED_CONDITION_FIELDS = ["branch", "status", "project", "environment", "event", "type", "priority", "source", "result", "taskStatus", "title", "description"];
+export const ALLOWED_CONDITION_FIELDS = ["branch", "status", "project", "projectId", "workspaceId", "taskId", "assignee", "assigneeId", "previousAssignee", "previousStatus", "environment", "event", "type", "priority", "source", "result", "taskStatus", "title", "description"];
 export const SUPPORTED_CONDITION_OPERATORS = {
   equals: "equals",
   not_equals: "not_equals",
@@ -29,7 +36,7 @@ export function isValidWorkflowEvent(type, event) {
   if (!event) return false;
   if (type === "internal") return INTERNAL_WORKFLOW_EVENTS.includes(event);
   if (type === "github") return GITHUB_WORKFLOW_EVENTS.includes(event);
-  return event === "workflow.manual_triggered" || type === "manual";
+  return type === "manual" && event === "workflow.manual_triggered";
 }
 
 export function isAllowedConditionField(field) {

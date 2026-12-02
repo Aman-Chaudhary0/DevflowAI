@@ -1,6 +1,5 @@
 import mongoose from "mongoose";
 import Activity from "../models/Activity.js";
-import Deployment from "../models/Deployment.js";
 import ProjectFile from "../models/ProjectFile.js";
 import Project from "../models/Project.js";
 import ProjectMember from "../models/ProjectMember.js";
@@ -9,6 +8,7 @@ import User from "../models/User.js";
 import Workspace from "../models/Workspace.js";
 import WorkspaceMember from "../models/WorkspaceMember.js";
 import { ApiError } from "../utils/ApiError.js";
+import { dispatchWorkflowEvent } from "./workflow.service.js";
 
 function normalizeSlug(value) {
   return String(value || "")
@@ -242,6 +242,16 @@ export async function createProjectForUser(user, input) {
       { upsert: true, new: true }
     );
 
+    await dispatchWorkflowEvent({
+      event: "project.created",
+      entityId: project._id,
+      workspaceId: project.workspace,
+      projectId: project._id,
+      actorId: user._id,
+      occurredAt: project.createdAt,
+      data: { title: project.name, description: project.description, status: project.status, projectName: project.name, projectSlug: project.slug }
+    });
+
     return await Project.findById(project._id).populate("owner", "name avatar").populate("workspace", "name slug");
   } catch (error) {
     if (error.code === 11000) {
@@ -301,11 +311,32 @@ export async function updateProjectForUser(user, projectId, input) {
   }
 
   try {
+    const before = project.toObject ? project.toObject() : project;
     const updated = await Project.findByIdAndUpdate(
       project._id,
       { $set: nextData },
       { new: true, runValidators: true }
     ).populate("owner", "name avatar").populate("workspace", "name slug");
+
+    const changedFields = Object.keys(nextData).filter((key) => JSON.stringify(before[key] ?? null) !== JSON.stringify(nextData[key] ?? null));
+    if (changedFields.length) {
+      await dispatchWorkflowEvent({
+        event: "project.updated",
+        entityId: updated._id,
+        workspaceId: project.workspace?._id || project.workspace,
+        projectId: updated._id,
+        actorId: user._id,
+        occurredAt: updated.updatedAt,
+        data: {
+          title: updated.name,
+          description: updated.description,
+          status: updated.status,
+          projectName: updated.name,
+          projectSlug: updated.slug,
+          changedFields: changedFields.join(",")
+        }
+      });
+    }
 
     return updated;
   } catch (error) {
@@ -394,7 +425,7 @@ export async function getDashboardSummaryForUser(userId) {
   if (workspaceIds.length) activityScopes.push({ workspace: { $in: workspaceIds } });
   const activityQuery = activityScopes.length ? { $or: activityScopes } : { _id: { $exists: false } };
 
-  const [totalProjects, activeProjects, archivedProjects, taskCount, openTaskCount, taskStatusCounts, deploymentCount, latestDeployment, storageAgg, recentProjects, recentActivity, workspaceMemberIds, projectMemberIds, projectOwnerIds] = await Promise.all([
+  const [totalProjects, activeProjects, archivedProjects, taskCount, openTaskCount, taskStatusCounts, storageAgg, recentProjects, recentActivity, workspaceMemberIds, projectMemberIds, projectOwnerIds] = await Promise.all([
     Project.countDocuments(query),
     Project.countDocuments({ ...query, status: "active" }),
     Project.countDocuments({ ...query, status: "archived" }),
@@ -404,8 +435,6 @@ export async function getDashboardSummaryForUser(userId) {
       { $match: { project: { $in: projectIds } } },
       { $group: { _id: "$status", count: { $sum: 1 } } }
     ]),
-    Deployment.countDocuments({ project: { $in: projectIds } }),
-    Deployment.findOne({ project: { $in: projectIds } }).sort({ createdAt: -1 }).select("createdAt").lean(),
     ProjectFile.aggregate([
       { $match: { project: { $in: projectIds } } },
       { $group: { _id: null, totalBytes: { $sum: "$size" } } }
@@ -450,8 +479,6 @@ export async function getDashboardSummaryForUser(userId) {
     taskCount,
     openTaskCount,
     taskStatusCounts: Object.fromEntries(taskStatusCounts.map((entry) => [entry._id, entry.count])),
-    deploymentCount,
-    latestDeploymentAt: latestDeployment?.createdAt || null,
     storageBytes: storageAgg[0]?.totalBytes || 0,
     teamMemberCount: teamMemberIds.length,
     teamMembers,

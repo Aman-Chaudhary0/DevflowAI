@@ -4,7 +4,7 @@ import { MongoMemoryServer } from "mongodb-memory-server";
 import User from "../models/User.js";
 import GitHubIntegration from "../models/GitHubIntegration.js";
 import GitHubOAuthState from "../models/GitHubOAuthState.js";
-import { completeGitHubOAuth, disconnectGitHub, getGitHubRepositoryData, getGitHubStatus, listGitHubRepositories, startGitHubOAuth } from "../services/github.service.js";
+import { completeGitHubOAuth, disconnectGitHub, getGitHubCommitForUser, getGitHubRepositoryData, getGitHubStatus, listGitHubRepositories, startGitHubOAuth } from "../services/github.service.js";
 import { githubRepositoriesSchema, githubResourceSchema } from "../validators/github.validator.js";
 
 jest.setTimeout(30000);
@@ -57,6 +57,13 @@ describe("GitHub integration service", () => {
     expect(global.fetch.mock.calls[2][1].headers.Authorization).toBe("Bearer real-test-token");
     expect(repos.repositories[0]).toMatchObject({ id: 42, fullName: "octocat/hello", visibility: "private" });
     expect(repos.pagination).toMatchObject({ page: 1, perPage: 30, hasNext: false });
+    const sha = "a".repeat(40);
+    global.fetch
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ sha, commit: { message: "verified commit" } }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ merge_base_commit: { sha } }) });
+    expect(await getGitHubCommitForUser(user._id, "octocat", "hello", sha, "main")).toMatchObject({ sha, commit: { message: "verified commit" } });
+    expect(global.fetch.mock.calls.at(-2)[0]).toContain(`/repos/octocat/hello/commits/${sha}`);
+    expect(global.fetch.mock.calls.at(-1)[0]).toContain(`/repos/octocat/hello/compare/${sha}...main`);
     const otherUser = await User.create({ name: "Isolated User", email: "isolated@example.com", password: "StrongPass123!", isVerified: true });
     await expect(listGitHubRepositories(otherUser._id)).rejects.toThrow("Connect a GitHub account first");
     await expect(completeGitHubOAuth({ code: "again", state, userId: user._id })).rejects.toThrow("invalid, expired");

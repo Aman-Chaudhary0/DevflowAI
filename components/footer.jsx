@@ -16,7 +16,7 @@ const footerLinks = {
   Documentation: "/docs",
   Blog: "/blog",
   Templates: "/dashboard/workflows/create",
-  Status: "/dashboard/deployments",
+  Status: "/dashboard/analytics",
   About: "/about",
   Careers: "/contact",
   Contact: "/contact",

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  Activity, Calendar, CheckCircle2, Folder, Github, Mail, Rocket,
+  Activity, Calendar, CheckCircle2, Folder, Github, Mail,
   ShieldCheck, Sparkles, UserRound, ListChecks
 } from "lucide-react";
 import { Avatar, EmptyState, StatCard, toast } from "@/components/dashboard-ui";
@@ -111,7 +111,6 @@ export default function ProfilePage() {
         <StatCard label="Projects Managed" value={dashboard ? String(dashboard.totalProjects ?? 0) : "—"} delta={`${dashboard?.activeProjects ?? 0} active`} trend="neutral" icon={Folder} iconBg="rgba(245, 158, 11, 0.15)" />
         <StatCard label="Tasks" value={dashboard ? String(dashboard.taskCount ?? 0) : "—"} delta={`${dashboard?.openTaskCount ?? 0} open`} trend="neutral" icon={ListChecks} iconBg="rgba(59, 130, 246, 0.15)" />
         <StatCard label="AI Requests" value={usage ? String(usage.total ?? 0) : "—"} delta="All time" trend="neutral" icon={Sparkles} iconBg="rgba(139, 92, 246, 0.15)" />
-        <StatCard label="Deployments" value={dashboard ? String(dashboard.deploymentCount ?? 0) : "—"} delta={dashboard?.latestDeploymentAt ? `Latest ${new Date(dashboard.latestDeploymentAt).toLocaleDateString()}` : "None yet"} trend="neutral" icon={Rocket} iconBg="rgba(16, 185, 129, 0.15)" />
       </section>
 
       <nav className="real-profile-tabs" aria-label="Profile sections">

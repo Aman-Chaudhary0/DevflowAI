@@ -1,7 +1,6 @@
 import Subscription from "../models/Subscription.js";
 import WorkspaceMember from "../models/WorkspaceMember.js";
 import Project from "../models/Project.js";
-import Deployment from "../models/Deployment.js";
 import ProjectFile from "../models/ProjectFile.js";
 import AIExecution from "../models/AIExecution.js";
 import { planService } from "./plan.service.js";
@@ -40,10 +39,9 @@ export const entitlementService = {
     const workspaceFilter = { workspace: workspaceId };
     const periodFilter = { ...workspaceFilter, createdAt: { $gte: periodStart, ...(subscription?.currentPeriodEnd ? { $lt: subscription.currentPeriodEnd } : {}) } };
 
-    const [projectCount, members, deploymentCount, storageResult] = await Promise.all([
+    const [projectCount, members, storageResult] = await Promise.all([
       Project.countDocuments(workspaceFilter),
       WorkspaceMember.find({ ...workspaceFilter, status: "active" }).select("user").lean(),
-      Deployment.countDocuments(periodFilter),
       ProjectFile.aggregate([
         { $match: workspaceFilter },
         { $group: { _id: null, bytes: { $sum: "$size" } } }
@@ -69,7 +67,6 @@ export const entitlementService = {
         teamMembers: members.length,
         aiCredits: aiUsage[0]?.tokens || 0,
         aiRequests: aiUsage[0]?.requests || 0,
-        deployments: deploymentCount,
         storageBytes: storageResult[0]?.bytes || 0
       }
     };

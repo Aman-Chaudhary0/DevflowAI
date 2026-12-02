@@ -100,6 +100,13 @@ const workflowSchema = new mongoose.Schema(
       ],
       default: []
     },
+    // Visual graph is stored alongside the legacy linear definition so older
+    // workflows and existing execution paths remain readable.
+    graph: {
+      version: { type: Number, default: 1 },
+      nodes: { type: [mongoose.Schema.Types.Mixed], default: [] },
+      edges: { type: [mongoose.Schema.Types.Mixed], default: [] }
+    },
     executionSettings: {
       type: mongoose.Schema.Types.Mixed,
       default: {

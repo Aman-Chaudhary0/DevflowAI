@@ -63,13 +63,6 @@ export const integrationService = {
         icon: "discord"
       },
       {
-        name: "Vercel",
-        provider: "vercel",
-        category: "Deployment",
-        description: "Connect deployments and project environments.",
-        icon: "vercel"
-      },
-      {
         name: "OpenAI",
         provider: "openai",
         category: "AI",

@@ -1,11 +1,9 @@
 import "dotenv/config";
 import { startWorkflowWorker } from "./workflow.worker.js";
-import { startDeploymentWorker } from "./deployment.worker.js";
 import { closeRedis } from "../config/redis.js";
 import { disconnectDB } from "../config/db.js";
 
 let workflowWorker = null;
-let deploymentWorker = null;
 let shutdownInProgress = false;
 
 async function shutdown() {
@@ -15,9 +13,6 @@ async function shutdown() {
   try {
     if (workflowWorker) {
       await workflowWorker.close();
-    }
-    if (deploymentWorker) {
-      await deploymentWorker.close();
     }
     await closeRedis();
     await disconnectDB();
@@ -31,8 +26,7 @@ async function shutdown() {
 
 async function boot() {
   workflowWorker = await startWorkflowWorker();
-  deploymentWorker = await startDeploymentWorker();
-  console.log("Workflow and deployment workers started");
+  console.log("Workflow worker started");
 }
 
 process.on("SIGINT", shutdown);

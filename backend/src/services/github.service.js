@@ -169,6 +169,21 @@ export async function getGitHubRepositoryById(userId, repositoryId) {
   return githubRequest(userId, `/repositories/${repositoryId}`);
 }
 
+export async function getGitHubCommitForUser(userId, owner, repo, commitSha, branch = "") {
+  if (!/^[a-f\d]{7,64}$/i.test(String(commitSha || ""))) throw new ApiError(400, "Invalid Git commit SHA");
+  const result = await githubRequest(userId, `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(commitSha)}`);
+  if (!result?.sha || !String(result.sha).toLowerCase().startsWith(String(commitSha).toLowerCase())) {
+    throw new ApiError(400, "The selected commit does not exist in the connected GitHub repository");
+  }
+  if (branch) {
+    const comparison = await githubRequest(userId, `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/compare/${encodeURIComponent(result.sha)}...${encodeURIComponent(branch)}`);
+    if (String(comparison?.merge_base_commit?.sha || "").toLowerCase() !== String(result.sha).toLowerCase()) {
+      throw new ApiError(400, "The selected commit is not part of the selected branch");
+    }
+  }
+  return result;
+}
+
 export async function syncGitHub(userId) {
   const repositories = [];
   let hasMore = false;

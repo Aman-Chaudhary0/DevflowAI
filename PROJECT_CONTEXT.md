@@ -413,8 +413,6 @@ This section records the existing route families documented in the repository. D
 | `/dashboard/deployments` | Deployments |
 | `/dashboard/deployments/[id]` | Deployment details |
 | `/dashboard/deployments/domains` | Domain management |
-| `/dashboard/developer/api-keys` | API keys |
-| `/dashboard/developer/webhooks` | Webhook surface |
 | `/dashboard/integrations` | Integrations |
 | `/dashboard/billing` | Subscription/billing |
 | `/dashboard/billing/history` | Billing history |

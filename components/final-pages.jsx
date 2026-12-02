@@ -15,7 +15,6 @@ import {
   RefreshCw,
   Search,
   Send,
-  Webhook,
   ArrowUp,
   ArrowRight,
 } from "lucide-react";
@@ -67,7 +66,7 @@ export function WorkspacePage({ kind }) {
               ? "Help us improve DevFlow AI by sharing ideas, issues, and suggestions."
               : kind === "Integrations"
                 ? "Connect DevFlow AI with the tools your team already uses."
-                : "Connect DevFlow AI events to your external applications and automation systems."
+                : "Manage your workspace tools and settings."
         }
       >
         {kind !== "Search" && (
@@ -79,20 +78,10 @@ export function WorkspacePage({ kind }) {
             <Plus size={16} />
             {kind === "Feedback"
               ? "Submit Feedback"
-              : kind === "Webhooks"
-                ? "Create Webhook"
-                : "Connect Integration"}
+              : "Connect Integration"}
           </button>
         )}
       </PageHeader>
-      {kind === "Webhooks" && (
-        <div className="dash-grid-4 mt-6">
-          <StatCard label="Active Webhooks" value={String(8).toLocaleString()} />
-          <StatCard label="Deliveries Today" value={String(2481).toLocaleString()} />
-          <StatCard label="Successful" value={String(2436).toLocaleString()} />
-          <StatCard label="Success rate" value="98.1%" />
-        </div>
-      )}
       <section className="card p-5 mt-6">
         <label className="dash-search mb-4">
           <Search size={16} />
@@ -142,15 +131,6 @@ export function WorkspacePage({ kind }) {
                   >
                     View
                   </button>
-                  {kind === "Webhooks" && (
-                    <button
-                      className="btn btn-outline"
-                      onClick={() => toast("Webhook delivered successfully.")}
-                      type="button"
-                    >
-                      Retry
-                    </button>
-                  )}
                   {kind === "Feedback" && (
                     <button
                       className="btn btn-outline"

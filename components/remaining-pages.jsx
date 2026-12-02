@@ -334,7 +334,7 @@ const integrationIcons = {
   GitHub: Github,
   OpenAI: Bot,
   Gemini: Sparkles,
-  Vercel: Terminal,
+
   Slack: MessageSquare,
   Discord: MessageSquare,
   Google: Search,
@@ -414,7 +414,7 @@ export function Integrations() {
   }
 
   const categories = [
-    "All", "Development", "AI", "Deployment",
+    "All", "Development", "AI",
     "Communication", "Productivity", "Storage",
   ];
 
@@ -628,7 +628,7 @@ export function HelpCenter() {
     ["AI Tools", Sparkles, 18],
     ["Projects", FolderKanban, 14],
     ["GitHub", Github, 11],
-    ["Deployments", Terminal, 9],
+
     ["Teams", Users, 7],
     ["Billing", Clipboard, 6],
     ["Security", ShieldCheck, 8],
@@ -639,7 +639,7 @@ export function HelpCenter() {
     "How do I connect GitHub?",
     "Can I change my plan?",
     "How do I delete my account?",
-    "How does deployment work?",
+
     "Can I export my data?",
   ];
 
@@ -725,7 +725,7 @@ export function HelpCenter() {
 
             <section className="container section-tight help-lists">
               <h2 className="h3">Browse all guides</h2>
-              {["Getting Started", "AI", "GitHub", "Deployments"].map(cat => (
+              {["Getting Started", "AI", "GitHub"].map(cat => (
                 <div key={cat}>
                   <h3>{cat}</h3>
                   {helpArticles
@@ -992,7 +992,7 @@ export function FeedbackPage({ dashboard = false }) {
                 value={form.feature}
                 onChange={e => setForm({ ...form, feature: e.target.value })}
               >
-                {["AI Chat", "Projects", "GitHub", "Deployments", "Teams", "Billing", "Other"].map(
+                {["AI Chat", "Projects", "GitHub", "Teams", "Billing", "Other"].map(
                   x => <option key={x}>{x}</option>
                 )}
               </select>
@@ -1137,7 +1137,7 @@ export function GlobalSearch() {
           </p>
           <div>
             <strong>Recent searches</strong>
-            {["AI code review", "authentication", "deployment", "GitHub"].map(x => (
+            {["AI code review", "authentication", "GitHub"].map(x => (
               <button key={x} onClick={() => setQ(x)} type="button">
                 {x}
               </button>

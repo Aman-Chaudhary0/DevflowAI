@@ -177,11 +177,11 @@ describe("Integration Service", () => {
   it("should disconnect integrations", async () => {
     const integration = await integrationService.createIntegration(
       testUserId,
-      "vercel",
-      { credentials: { token: "vercel_token" } }
+      "figma",
+      { credentials: { token: "integration_token" } }
     );
 
-    await integrationService.disconnectIntegration(testUserId, "vercel");
+    await integrationService.disconnectIntegration(testUserId, "figma");
 
     const disconnected = await Integration.findById(integration._id);
     expect(disconnected.status).toBe("disconnected");

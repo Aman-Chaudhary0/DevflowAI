@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight, BarChart3, BookOpen, Bot, Code2, FileText, GitBranch,
-  Layers3, ListChecks, LockKeyhole, Rocket, Search, Users, Workflow
+  Layers3, ListChecks, Search, Users, Workflow
 } from "lucide-react";
 
 const features = [
@@ -12,11 +12,9 @@ const features = [
   { category: "Planning", title: "Projects and task tracking", description: "Organize work by project, follow task status, and keep ownership and priorities visible.", href: "/dashboard/projects", icon: ListChecks, label: "Explore projects" },
   { category: "Code", title: "A workspace for code", description: "Use the in-app editor, playground, and snippets to keep development work and useful code close.", href: "/dashboard/editor", icon: Code2, label: "Open the editor" },
   { category: "Integrations", title: "GitHub activity in context", description: "Connect repositories and follow branches, commits, issues, pull requests, and releases.", href: "/dashboard/github", icon: GitBranch, label: "Explore GitHub" },
-  { category: "Delivery", title: "Deployments and domains", description: "Create deployments, track their status, and manage project domains from the dashboard.", href: "/dashboard/deployments", icon: Rocket, label: "Explore deployments" },
   { category: "Insights", title: "Workspace analytics", description: "Review activity and project summaries to understand what is moving and where attention is needed.", href: "/dashboard/analytics", icon: BarChart3, label: "View analytics" },
   { category: "Planning", title: "Team collaboration", description: "Keep members, project work, calendar activity, and team updates connected.", href: "/dashboard/team", icon: Users, label: "Explore team tools" },
   { category: "Delivery", title: "Repeatable workflows", description: "Create workflows that connect triggers and actions across your workspace.", href: "/dashboard/workflows", icon: Workflow, label: "Explore workflows" },
-  { category: "Integrations", title: "Developer access and webhooks", description: "Manage API keys and configure webhook integrations for your developer workflows.", href: "/dashboard/developer/api-keys", icon: LockKeyhole, label: "Open developer settings" },
   { category: "Planning", title: "Project docs and files", description: "Keep project documentation and shared files accessible alongside the work they support.", href: "/dashboard/files", icon: FileText, label: "Explore files" }
 ];
 

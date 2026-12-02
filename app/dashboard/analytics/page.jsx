@@ -10,7 +10,6 @@ import {
   Code,
   Download,
   GitCommit,
-  Rocket,
   TrendingUp,
   Users,
   Zap
@@ -61,8 +60,7 @@ function makeChartBuckets(timeFilter, summary, aiTimeseries) {
     label: "",
     date: "",
     tasks: 0,
-    ai: 0,
-    deploys: 0
+    ai: 0
   }));
   const getBucket = (dateValue) => {
     const parsed = new Date(dateValue);
@@ -79,10 +77,6 @@ function makeChartBuckets(timeFilter, summary, aiTimeseries) {
   for (const row of summary?.activityTimeline?.tasks || []) {
     const bucket = getBucket(`${row.date}T12:00:00Z`);
     if (bucket) bucket.tasks += Number(row.count) || 0;
-  }
-  for (const row of summary?.activityTimeline?.deployments || []) {
-    const bucket = getBucket(`${row.date}T12:00:00Z`);
-    if (bucket) bucket.deploys += Number(row.count) || 0;
   }
   for (const row of aiTimeseries || []) {
     const key = seriesDateKey(row);
@@ -128,7 +122,7 @@ function getPeriodChange(metric) {
   return { label: `${change > 0 ? "+" : ""}${change}%`, direction: change > 0 ? "up" : change < 0 ? "down" : "flat" };
 }
 
-// AnalyticsPage is a page component that renders the "Analytics" dashboard of the application. It displays key performance metrics such as tasks completed, total commits, deployments, and AI requests, along with visualizations like area charts, pie charts, and heatmaps. The page also includes filters for time and project selection, as well as a team leaderboard showcasing top performers.
+// AnalyticsPage renders task, GitHub, AI, language, and team performance metrics.
 export default function AnalyticsPage() {
   const [timeFilter, setTimeFilter] = useState("week");
   const [projectFilterVal, setProjectFilterVal] = useState("all");
@@ -296,12 +290,10 @@ export default function AnalyticsPage() {
   }, [projects, projectsLoaded, projectFilterVal]);
 
   const taskChange = getPeriodChange(analyticsSummary?.tasksCompleted);
-  const deploymentChange = getPeriodChange(analyticsSummary?.deployments);
   const projectFilter = projectOptions;
   const chartBuckets = makeChartBuckets(timeFilter, analyticsSummary, aiTimeseries);
-  const chartMetric = chartView === "ai" ? "ai" : chartView === "deploys" ? "deploys" : "tasks";
+  const chartMetric = chartView === "ai" ? "ai" : "tasks";
   const chartMax = Math.max(1, ...chartBuckets.map((bucket) => bucket[chartMetric]));
-  const deploymentStats = analyticsSummary?.deploymentStats || {};
   const codingDays = Array.from({ length: 35 }, (_, index) => {
     const date = new Date();
     date.setUTCHours(0, 0, 0, 0);
@@ -325,10 +317,6 @@ export default function AnalyticsPage() {
       ["GitHub commits", analyticsSummary?.commits?.available ? analyticsSummary.commits.count : "Unavailable"],
       ["AI requests", aiSummary?.total ?? "Unavailable"],
       ["AI requests completed", aiSummary?.completed ?? "Unavailable"],
-      ["Deployments", analyticsSummary?.deployments?.current ?? "Unavailable"],
-      ["Successful deployments", deploymentStats.successful ?? 0],
-      ["Failed deployments", deploymentStats.failed ?? 0],
-      ["Average build duration (ms)", deploymentStats.avgBuildDurationMs ?? "Unavailable"],
       ...languages.map((language) => [`Language: ${language.name}`, `${language.pct}%`])
     ];
     const csv = rows.map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(",")).join("\r\n");
@@ -392,24 +380,6 @@ export default function AnalyticsPage() {
         <div className="stat-card" style={{ gap: 10 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
             <div>
-              <p className="muted" style={{ margin: "0 0 4px", fontSize: 12 }}>Deployments</p>
-              <p style={{ margin: 0, fontSize: 28, fontWeight: 800, fontFamily: "Space Grotesk, Inter, sans-serif" }}>
-                {analyticsLoading ? "…" : analyticsError ? "—" : (analyticsSummary?.deployments?.current ?? 0).toLocaleString()}
-              </p>
-            </div>
-            <div style={{ width: 36, height: 36, borderRadius: 10, background: "color-mix(in srgb, var(--success) 15%, transparent)", display: "grid", placeItems: "center" }}>
-              <Rocket size={18} color="var(--success)" />
-            </div>
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            {deploymentChange && !analyticsLoading && !analyticsError ? <span style={{ display: "flex", alignItems: "center", gap: 2, color: deploymentChange.direction === "down" ? "var(--danger)" : deploymentChange.direction === "up" ? "var(--success)" : "var(--muted)", fontSize: 12, fontWeight: 700 }}>{deploymentChange.direction === "down" ? <ArrowDown size={12} /> : deploymentChange.direction === "up" ? <ArrowUp size={12} /> : null}{deploymentChange.label}</span> : null}
-            <span className="muted" style={{ fontSize: 11 }}>{analyticsError ? "Analytics unavailable" : "vs previous period"}</span>
-          </div>
-        </div>
-
-        <div className="stat-card" style={{ gap: 10 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-            <div>
               <p className="muted" style={{ margin: "0 0 4px", fontSize: 12 }}>AI Requests</p>
               <p style={{ margin: 0, fontSize: 28, fontWeight: 800, fontFamily: "Space Grotesk, Inter, sans-serif" }}>
                 {aiLoading ? "…" : (aiSummary?.total ?? "—")}
@@ -437,7 +407,6 @@ export default function AnalyticsPage() {
           {[
             { id: "tasks", label: "Tasks", icon: Calendar },
             { id: "ai", label: "AI", icon: Zap },
-            { id: "deploys", label: "Deploys", icon: Rocket }
           ].map((v) => (
             <button
               key={v.id}
@@ -460,14 +429,14 @@ export default function AnalyticsPage() {
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
             <div>
               <p style={{ margin: 0, fontWeight: 700, fontSize: 15 }}>Activity Overview</p>
-              <p className="muted" style={{ margin: "2px 0 0", fontSize: 12 }}>Task updates, AI requests, and deployments in the selected period</p>
+              <p className="muted" style={{ margin: "2px 0 0", fontSize: 12 }}>Task updates and AI requests in the selected period</p>
             </div>
           </div>
           <div style={{ height: 200, display: "grid", gridTemplateColumns: `repeat(${chartBuckets.length}, minmax(0, 1fr))`, alignItems: "end", gap: 10, paddingTop: 8 }}>
             {chartBuckets.map((bucket) => (
               <div key={`${bucket.date}-${bucket.label}`} title={`${bucket.date}: ${bucket[chartMetric]} ${chartMetric}`} style={{ height: "100%", minWidth: 0, display: "grid", gridTemplateRows: "1fr auto", gap: 8, alignItems: "end" }}>
                 <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "flex-end", justifyContent: "center" }}>
-                  <div style={{ width: "min(32px, 72%)", height: `${bucket[chartMetric] ? Math.max(4, (bucket[chartMetric] / chartMax) * 150) : 0}px`, borderRadius: "6px 6px 2px 2px", background: chartView === "ai" ? "var(--purple)" : chartView === "deploys" ? "var(--success)" : "var(--primary)", opacity: 0.8, transition: "height 200ms ease" }} />
+                  <div style={{ width: "min(32px, 72%)", height: `${bucket[chartMetric] ? Math.max(4, (bucket[chartMetric] / chartMax) * 150) : 0}px`, borderRadius: "6px 6px 2px 2px", background: chartView === "ai" ? "var(--purple)" : "var(--primary)", opacity: 0.8, transition: "height 200ms ease" }} />
                 </div>
                 <span className="muted" style={{ fontSize: 10, textAlign: "center", whiteSpace: "nowrap" }}>{bucket.date}</span>
               </div>
@@ -519,7 +488,7 @@ export default function AnalyticsPage() {
       </div>
 
       {/* Second Row */}
-      <div className="dash-grid-2">
+      <div className="dash-grid-2" style={{ gridTemplateColumns: "1fr" }}>
         {/* Coding Heatmap */}
         <div className="stat-card" style={{ gap: 16 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
@@ -564,49 +533,6 @@ export default function AnalyticsPage() {
           {!repositoryDataLoading && <p className="muted" style={{ margin: 0, fontSize: 11 }}>{repositoryDataAvailable ? "Commits across linked GitHub repositories · last 35 days" : "Link a GitHub repository to see commit activity."}</p>}
         </div>
 
-        {/* Deployment Analytics */}
-        <div className="stat-card" style={{ gap: 16 }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            <div>
-              <p style={{ margin: 0, fontWeight: 700, fontSize: 15 }}>Deployment Stats</p>
-              <p className="muted" style={{ margin: "2px 0 0", fontSize: 12 }}>Build and deploy metrics</p>
-            </div>
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 16 }}>
-            <div style={{ textAlign: "center", padding: 16, border: "1px solid var(--border)", borderRadius: 12 }}>
-              <p style={{ margin: "0 0 4px", fontSize: 28, fontWeight: 800, color: "var(--success)" }}>{analyticsLoading ? "…" : (deploymentStats.successful || 0).toLocaleString()}</p>
-              <p className="muted" style={{ margin: 0, fontSize: 12 }}>Successful</p>
-            </div>
-            <div style={{ textAlign: "center", padding: 16, border: "1px solid var(--border)", borderRadius: 12 }}>
-              <p style={{ margin: "0 0 4px", fontSize: 28, fontWeight: 800, color: "var(--danger)" }}>{analyticsLoading ? "…" : (deploymentStats.failed || 0).toLocaleString()}</p>
-              <p className="muted" style={{ margin: 0, fontSize: 12 }}>Failed</p>
-            </div>
-            <div style={{ textAlign: "center", padding: 16, border: "1px solid var(--border)", borderRadius: 12 }}>
-              <p style={{ margin: "0 0 4px", fontSize: 22, fontWeight: 800, color: "var(--info)" }}>{analyticsLoading ? "…" : deploymentStats.avgBuildDurationMs == null ? "—" : deploymentStats.avgBuildDurationMs >= 60000 ? `${(deploymentStats.avgBuildDurationMs / 60000).toFixed(1)}m` : `${(deploymentStats.avgBuildDurationMs / 1000).toFixed(1)}s`}</p>
-              <p className="muted" style={{ margin: 0, fontSize: 12 }}>Avg Build</p>
-            </div>
-          </div>
-          <div style={{ display: "flex", alignItems: "flex-end", gap: 6, height: 100 }}>
-            {chartBuckets.map((bucket) => {
-              const max = Math.max(1, ...chartBuckets.map((item) => item.deploys));
-              return (
-                <div key={`${bucket.date}-${bucket.label}`} title={`${bucket.date}: ${bucket.deploys} deployments`} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 6 }}>
-                  <div
-                    style={{
-                      width: "100%",
-                      height: `${bucket.deploys ? Math.max(4, (bucket.deploys / max) * 80) : 0}px`,
-                      background: "color-mix(in srgb, var(--success) 65%, transparent)",
-                      borderRadius: "4px 4px 0 0",
-                      minHeight: 4,
-                      transition: "height 400ms ease"
-                    }}
-                  />
-                  <span style={{ fontSize: 10, color: "var(--soft)" }}>{bucket.date}</span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
       </div>
 
       {/* Third Row */}

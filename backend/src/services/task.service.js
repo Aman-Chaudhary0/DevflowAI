@@ -9,6 +9,7 @@ import Workspace from "../models/Workspace.js";
 import WorkspaceMember from "../models/WorkspaceMember.js";
 import { ApiError } from "../utils/ApiError.js";
 import { getProjectForUser } from "./project.service.js";
+import { dispatchWorkflowEvent } from "./workflow.service.js";
 
 const TASK_STATUSES = ["todo", "in_progress", "review", "blocked", "done"];
 const TASK_PRIORITIES = ["low", "medium", "high", "urgent"];
@@ -275,6 +276,35 @@ export async function createTaskForUser(user, input = {}) {
     }
   });
 
+  const eventData = {
+    title,
+    description,
+    status,
+    taskStatus: status,
+    priority,
+    assigneeId: assignee?._id?.toString() || null
+  };
+  await dispatchWorkflowEvent({
+    event: "task.created",
+    entityId: task._id,
+    workspaceId: task.workspace,
+    projectId: task.project,
+    actorId: user._id,
+    occurredAt: task.createdAt,
+    data: eventData
+  });
+  if (assignee) {
+    await dispatchWorkflowEvent({
+      event: "task.assigned",
+      entityId: task._id,
+      workspaceId: task.workspace,
+      projectId: task.project,
+      actorId: user._id,
+      occurredAt: task.createdAt,
+      data: { ...eventData, previousAssignee: null }
+    });
+  }
+
   return await Task.findById(task._id)
     .populate("project", "_id name slug")
     .populate("workspace", "_id name slug")
@@ -383,6 +413,50 @@ export async function updateTaskForUser(user, taskId, input = {}) {
       task: updatedTask,
       action: update.status && update.status !== before.status ? "updated_task_status" : metadata.priority ? "updated_task_priority" : "updated_task",
       metadata
+    });
+  }
+
+  if (update.status && update.status !== before.status) {
+    await dispatchWorkflowEvent({
+      event: "task.status_changed",
+      entityId: updatedTask._id,
+      workspaceId: existing.workspace._id,
+      projectId: existing.project._id,
+      actorId: user._id,
+      occurredAt: updatedTask.updatedAt,
+      data: {
+        taskId: updatedTask._id.toString(),
+        title: updatedTask.title,
+        description: updatedTask.description,
+        status: updatedTask.status,
+        taskStatus: updatedTask.status,
+        previousStatus: before.status,
+        priority: updatedTask.priority,
+        assigneeId: updatedTask.assignee?._id?.toString() || updatedTask.assignee?.toString() || null
+      }
+    });
+  }
+
+  const oldAssigneeId = before.assignee ? String(before.assignee) : null;
+  const newAssigneeId = update.assignee ? String(update.assignee) : null;
+  if (update.assignee !== undefined && newAssigneeId && newAssigneeId !== oldAssigneeId) {
+    await dispatchWorkflowEvent({
+      event: "task.assigned",
+      entityId: updatedTask._id,
+      workspaceId: existing.workspace._id,
+      projectId: existing.project._id,
+      actorId: user._id,
+      occurredAt: updatedTask.updatedAt,
+      data: {
+        taskId: updatedTask._id.toString(),
+        title: updatedTask.title,
+        description: updatedTask.description,
+        status: updatedTask.status,
+        taskStatus: updatedTask.status,
+        priority: updatedTask.priority,
+        assigneeId: newAssigneeId,
+        previousAssignee: oldAssigneeId
+      }
     });
   }
 

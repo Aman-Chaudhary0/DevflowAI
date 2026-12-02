@@ -1,11 +1,27 @@
 "use client";
 
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Background, Handle, Position, ReactFlow, ReactFlowProvider } from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
 import { AlertTriangle, Loader2, Play, Power } from "lucide-react";
 import { ConfirmDialog, EmptyState, PageHeader, StatCard, StatusBadge, toast } from "@/components/dashboard-ui";
 import { Crumb, Drawer } from "@/components/workspace-primitives";
 import { api } from "@/lib/api";
+
+function WorkflowGraphNode({ data }) {
+  const color = data.kind === "trigger" ? "var(--primary)" : data.kind === "condition" ? "#d97706" : "#8b5cf6";
+  return <div style={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 12, minWidth: 210, color: "var(--fg)", boxShadow: "0 6px 18px rgba(0,0,0,.12)" }}>
+    {data.kind !== "trigger" && <Handle type="target" position={Position.Top} />}
+    <div style={{ padding: "10px 13px", borderBottom: "1px solid var(--border)", color, fontSize: 11, textTransform: "uppercase", fontWeight: 700 }}>{data.kind}</div>
+    <div style={{ padding: "12px 13px", fontWeight: 600, maxWidth: 240, overflowWrap: "anywhere" }}>{data.label || `Untitled ${data.kind}`}</div>
+    {data.kind !== "action" && <Handle type="source" position={Position.Bottom} />}
+    {data.kind === "condition" && <><Handle id="true" type="source" position={Position.Right} style={{ top: "35%", background: "#10b981" }} /><Handle id="false" type="source" position={Position.Right} style={{ top: "70%", background: "#ef4444" }} /></>}
+  </div>;
+}
+
+const workflowNodeTypes = { workflow: WorkflowGraphNode };
 
 export default function WorkflowDetails() {
   const router = useRouter();
@@ -18,24 +34,39 @@ export default function WorkflowDetails() {
   const [disable, setDisable] = useState(false);
   const [selectedRun, setSelectedRun] = useState(null);
 
-  const loadWorkflow = async () => {
+  const loadWorkflow = useCallback(async () => {
     try {
       setLoading(true);
       const res = await api.workflows.get(id);
       const item = res?.data?.workflow || res?.workflow || null;
       setWorkflow(item);
       const runsRes = await api.workflows.runs.list(id, { page: 1, limit: 20 });
-      setRuns(runsRes?.data?.runs || runsRes?.runs || []);
+      const currentRuns = runsRes?.data?.runs || runsRes?.runs || [];
+      setRuns(currentRuns);
+      setSelectedRun((selected) => selected ? currentRuns.find((run) => run._id === selected._id) || selected : null);
     } catch (error) {
       toast(error.message || "Unable to load workflow", "error");
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
 
   useEffect(() => {
     if (id) loadWorkflow();
-  }, [id]);
+  }, [id, loadWorkflow]);
+
+  useEffect(() => {
+    if (!runs.some((run) => ["pending", "running"].includes(String(run.status).toLowerCase()))) return undefined;
+    const timer = setInterval(async () => {
+      try {
+        const response = await api.workflows.runs.list(id, { page: 1, limit: 20 });
+        const currentRuns = response?.data?.runs || response?.runs || [];
+        setRuns(currentRuns);
+        setSelectedRun((selected) => selected ? currentRuns.find((run) => run._id === selected._id) || selected : null);
+      } catch { /* Keep the last known run state if a poll fails. */ }
+    }, 1500);
+    return () => clearInterval(timer);
+  }, [id, runs]);
 
   const statusSummary = useMemo(() => {
     if (!runs.length) return { total: 0, success: 0, failed: 0 };
@@ -63,13 +94,14 @@ export default function WorkflowDetails() {
     if (!workflow) return;
     try {
       setRunLoading(true);
-      const res = await api.workflows.run(workflow._id, { manualTest: true, triggerType: "manual", payload: { source: "dashboard" } });
+      const res = await api.workflows.run(workflow._id, { triggerType: "manual", payload: { source: "dashboard" } });
       const run = res?.data?.run || res?.run || null;
       if (run) {
-        setSelectedRun(run);
-        setRuns((items) => [run, ...items]);
+        const queuedRun = { ...run, _id: run._id || run.id, status: run.status || "pending" };
+        setSelectedRun(queuedRun);
+        setRuns((items) => [queuedRun, ...items.filter((item) => item._id !== queuedRun._id)]);
       }
-      toast("Workflow run started.","success");
+      toast("Workflow run queued.", "info");
     } catch (error) {
       toast(error.message || "Unable to run workflow", "error");
     } finally {
@@ -97,11 +129,15 @@ export default function WorkflowDetails() {
     );
   }
 
-  const logs = workflow.logs || [
-    { step: "workflow.started", message: `${workflow.name} initialized`, status: "info" },
-    { step: "condition.eval", message: "Condition checks passed", status: "success" },
-    { step: "action.execute", message: (workflow.actions?.[0]?.name || "AI action") + " executed", status: "success" }
-  ];
+  const logs = runs[0]?.logs || [];
+  const hasSavedGraph = workflow.graph?.nodes?.length > 0;
+  const overviewNodes = !hasSavedGraph
+    ? [
+      { id: "legacy-trigger", kind: "trigger", label: workflow.trigger?.event || "Manual trigger" },
+      ...(workflow.conditions || []).map((condition, index) => ({ id: `legacy-condition-${index}`, kind: "condition", label: `${condition.field} ${condition.operator} ${condition.value ?? ""}` })),
+      ...(workflow.actions || []).map((action, index) => ({ id: `legacy-action-${index}`, kind: "action", label: action.name }))
+    ]
+    : [];
 
   const pauseAction = workflow?.status === "active";
   const confirmTitle = pauseAction ? "Pause this workflow?" : "Enable this workflow?";
@@ -114,7 +150,8 @@ export default function WorkflowDetails() {
     <div>
       <Crumb items={["Dashboard", "Workflows", workflow.name]} />
       <PageHeader title={workflow.name} subtitle={`${workflow.project?.name || workflow.project || "Project"} · last run ${workflow.lastRunAt ? new Date(workflow.lastRunAt).toLocaleString() : "never"}`}>
-        <button className="btn btn-primary" onClick={runNow} type="button" disabled={runLoading}>
+        <Link className="btn btn-outline" href={`/dashboard/workflows/create?id=${workflow._id}`}>Edit workflow</Link>
+        <button className="btn btn-primary" onClick={runNow} type="button" disabled={runLoading || workflow.status !== "active"}>
           <Play size={15} /> {runLoading ? "Running..." : "Run Now"}
         </button>
         <button className="btn btn-outline" onClick={() => setDisable(true)} type="button">
@@ -131,7 +168,12 @@ export default function WorkflowDetails() {
       </div>
 
       <section className="card p-5 mt-6">
-        <div className="tabs">
+        <div
+          className="tabs"
+          role="group"
+          aria-label="Workflow details sections"
+          style={{ display: "flex", gap: 22, overflowX: "auto", borderBottom: "1px solid var(--border)", marginBottom: 20 }}
+        >
           {[
             "Overview",
             "Runs",
@@ -139,24 +181,64 @@ export default function WorkflowDetails() {
             "Configuration",
             "Activity"
           ].map((x) => (
-            <button className={`tab ${tab === x ? "active" : ""}`} onClick={() => setTab(x)} key={x} type="button">
+            <button
+              className={`tab ${tab === x ? "active" : ""}`}
+              onClick={() => setTab(x)}
+              key={x}
+              type="button"
+              aria-pressed={tab === x}
+              style={{
+                flex: "0 0 auto",
+                padding: "10px 2px",
+                color: tab === x ? "var(--primary)" : "var(--muted)",
+                background: "transparent",
+                borderBottom: tab === x ? "2px solid var(--primary)" : "2px solid transparent",
+                fontSize: 13,
+                fontWeight: tab === x ? 600 : 500,
+                lineHeight: 1.4,
+                whiteSpace: "nowrap",
+                cursor: "pointer"
+              }}
+            >
               {x}
             </button>
           ))}
         </div>
 
         {tab === "Overview" && (
-          <div className="workflow-canvas">
-            {(workflow.trigger ? [workflow.trigger.event || "workflow.manual_triggered", workflow.conditions?.[0]?.field || "Branch = main", workflow.actions?.[0]?.name || "Production Deployment", workflow.actions?.[1]?.name || "Slack Notification"] : ["Manual Trigger", "Condition", "Production Deployment", "Slack Notification"]).map((x, i) => (
-              <div key={`${x}-${i}`}>
-                <div className="workflow-node">
-                  <small>{i === 1 ? "Condition" : i ? "Action" : "Trigger"}</small>
-                  <b>{x}</b>
+          hasSavedGraph ? (
+            <div className="workflow-canvas" style={{ display: "block", padding: 0, height: "min(68vh, 680px)", minHeight: 420 }}>
+              <ReactFlowProvider>
+                <ReactFlow
+                  nodes={workflow.graph.nodes.map((node) => ({ ...node, type: node.type || "workflow" }))}
+                  edges={workflow.graph.edges.map((edge) => ({
+                    ...edge,
+                    label: edge.label || ((edge.sourceHandle || edge.data?.branch) === "true" ? "TRUE" : (edge.sourceHandle || edge.data?.branch) === "false" ? "FALSE" : undefined)
+                  }))}
+                  nodeTypes={workflowNodeTypes}
+                  nodesDraggable={false}
+                  nodesConnectable={false}
+                  elementsSelectable={false}
+                  fitView
+                  proOptions={{ hideAttribution: true }}
+                >
+                  <Background color="var(--border)" gap={20} />
+                </ReactFlow>
+              </ReactFlowProvider>
+            </div>
+          ) : (
+            <div className="workflow-canvas">
+              {overviewNodes.map((node, i) => (
+                <div key={`${node.id}-${i}`}>
+                  <div className="workflow-node">
+                    <small>{node.kind}</small>
+                    <b>{node.label}</b>
+                  </div>
+                  {i < 3 && <div className="workflow-line">↓</div>}
                 </div>
-                {i < 3 && <div className="workflow-line">↓</div>}
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )
         )}
 
         {tab === "Runs" && (
@@ -215,17 +297,34 @@ export default function WorkflowDetails() {
 
       <Drawer open={!!selectedRun} title="Workflow run" onClose={() => setSelectedRun(null)}>
         {selectedRun ? (
-          <p>
-            <b>{selectedRun._id}</b>
-            <br />
-            Trigger: {selectedRun.triggerType || "manual"}
-            <br />
-            Status: {selectedRun.status || "pending"}
-            <br />
-            Started: {selectedRun.startedAt ? new Date(selectedRun.startedAt).toLocaleString() : "—"}
-            <br />
-            Duration: {selectedRun.duration ? `${selectedRun.duration}ms` : "—"}
-          </p>
+          <div>
+            <p>
+              <b>{selectedRun._id}</b><br />
+              Trigger: {selectedRun.triggerType || "manual"}<br />
+              Status: {selectedRun.status || "pending"}<br />
+              Started: {selectedRun.startedAt ? new Date(selectedRun.startedAt).toLocaleString() : "—"}<br />
+              Duration: {selectedRun.duration ? `${selectedRun.duration}ms` : "—"}<br />
+              {selectedRun.error ? <>Error: {selectedRun.error}<br /></> : null}
+            </p>
+            {selectedRun.status === "failed" && <button className="btn btn-outline" type="button" onClick={async () => {
+              try {
+                const response = await api.workflows.runs.retry(workflow._id, selectedRun._id);
+                const retryRun = response?.data?.run || response?.run;
+                if (!retryRun) throw new Error("Retry was not queued.");
+                const queuedRetry = { ...retryRun, _id: retryRun._id || retryRun.id, status: retryRun.status || "pending" };
+                setSelectedRun(queuedRetry);
+                setRuns((items) => [queuedRetry, ...items.filter((item) => item._id !== queuedRetry._id)]);
+                toast("Workflow retry queued.", "info");
+              } catch (error) { toast(error.message || "Unable to retry workflow", "error"); }
+            }}>Retry run</button>}
+            <h3>Node executions</h3>
+            {selectedRun.nodeExecutions?.length ? selectedRun.nodeExecutions.map((node) => <details key={node.nodeId} style={{ borderTop: "1px solid var(--border)", padding: "10px 0" }}>
+              <summary><StatusBadge status={node.status} /> {node.nodeId} · {node.nodeType} · {node.duration || 0}ms</summary>
+              {node.error ? <p role="alert">{node.error}</p> : null}
+              <strong>Input</strong><pre className="terminal-panel">{JSON.stringify(node.input, null, 2)}</pre>
+              <strong>Output</strong><pre className="terminal-panel">{JSON.stringify(node.output, null, 2)}</pre>
+            </details>) : <p className="muted">No node execution data is available for this run.</p>}
+          </div>
         ) : null}
       </Drawer>
 

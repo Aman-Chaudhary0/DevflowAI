@@ -27,16 +27,36 @@ export const workflowTriggerSchema = z.object({
   enabled: z.boolean().default(true)
 });
 
+const workflowGraphSchema = z.object({
+  version: z.number().int().min(1).default(1),
+  nodes: z.array(z.object({
+    id: z.string().trim().min(1).max(120),
+    type: z.string().trim().min(1).max(80),
+    position: z.object({ x: z.number(), y: z.number() }),
+    data: z.record(z.any())
+  })).max(100).default([]),
+  edges: z.array(z.object({
+    id: z.string().trim().min(1).max(120),
+    source: z.string().trim().min(1).max(120),
+    target: z.string().trim().min(1).max(120),
+    sourceHandle: z.string().optional(),
+    targetHandle: z.string().optional(),
+    type: z.string().optional(),
+    data: z.record(z.any()).optional()
+  })).max(200).default([])
+}).optional();
+
 export const createWorkflowSchema = z.object({
   body: z.object({
     name: z.string().trim().min(2).max(120),
     description: z.string().trim().max(2000).default(""),
-    project: z.string().trim().regex(/^[a-fA-F0-9]{24}$/).optional(),
+    project: z.string().trim().regex(/^[a-fA-F0-9]{24}$/).nullable().optional(),
     workspace: z.string().trim().regex(/^[a-fA-F0-9]{24}$/).optional(),
     status: z.enum(workflowStatusEnum).default("draft"),
     trigger: workflowTriggerSchema.default({ type: "manual", event: "workflow.manual_triggered", configuration: {}, enabled: true }),
     conditions: z.array(workflowConditionSchema).default([]),
     actions: z.array(workflowActionSchema).default([]),
+    graph: workflowGraphSchema,
     executionSettings: z.record(z.any()).default({ timeoutMs: 60000, maxActions: 10, stopOnFailure: true })
   })
 });
@@ -45,10 +65,12 @@ export const updateWorkflowSchema = z.object({
   body: z.object({
     name: z.string().trim().min(2).max(120).optional(),
     description: z.string().trim().max(2000).optional(),
+    project: z.string().trim().regex(/^[a-fA-F0-9]{24}$/).nullable().optional(),
     status: z.enum(workflowStatusEnum).optional(),
     trigger: workflowTriggerSchema.optional(),
     conditions: z.array(workflowConditionSchema).optional(),
     actions: z.array(workflowActionSchema).optional(),
+    graph: workflowGraphSchema,
     executionSettings: z.record(z.any()).optional()
   }).refine((body) => Object.keys(body).length > 0, {
     message: "At least one workflow field is required",
@@ -73,4 +95,13 @@ export const workflowRunParamsSchema = z.object({
     workflowId: z.string().trim().min(1).regex(/^[a-fA-F0-9]{24}$/, "Invalid workflow id"),
     runId: z.string().trim().min(1).regex(/^[a-fA-F0-9]{24}$/, "Invalid run id")
   })
+});
+
+export const triggerWorkflowSchema = z.object({
+  body: z.object({
+    manualTest: z.boolean().optional(),
+    payload: z.record(z.any()).default({}),
+    triggerType: z.enum(["manual", "manual_test", "retry", "internal", "github"]).optional(),
+    idempotencyKey: z.string().trim().min(1).max(200).optional()
+  }).default({})
 });

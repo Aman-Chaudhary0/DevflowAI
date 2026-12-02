@@ -9,7 +9,7 @@ import { PricingCards } from "@/components/pricing-cards";
 const workflow = [
   { number: "01", icon: Layers3, title: "Bring your work together", copy: "Keep projects, tasks, docs, and team context in one workspace." },
   { number: "02", icon: Sparkles, title: "Move forward with AI", copy: "Use project context to plan work, review code, and create documentation." },
-  { number: "03", icon: Rocket, title: "Ship with confidence", copy: "Follow tasks, deployments, and activity through the full delivery cycle." }
+  { number: "03", icon: Rocket, title: "Ship with confidence", copy: "Follow tasks and activity through the full delivery cycle." }
 ];
 
 function WorkspacePreview() {
@@ -38,7 +38,6 @@ function WorkspacePreview() {
             <div className="home-preview-stat-row">
               <div><span>Open tasks</span><strong>12</strong><small><i className="home-stat-dot amber" /> Across your projects</small></div>
               <div><span>In progress</span><strong>04</strong><small><i className="home-stat-dot blue" /> Moving forward</small></div>
-              <div><span>Deployments</span><strong>08</strong><small><i className="home-stat-dot green" /> This workspace</small></div>
             </div>
             <div className="home-preview-lower">
               <div className="home-preview-task-card">

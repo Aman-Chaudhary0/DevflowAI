@@ -47,7 +47,8 @@ export const triggerWorkflow = asyncHandler(async (req, res) => {
   const result = await runWorkflowForUser(req.user, req.params.workflowId, {
     manualTest: req.body?.manualTest === true,
     payload: req.body?.payload || {},
-    triggerType: req.body?.triggerType || "manual"
+    triggerType: req.body?.triggerType || "manual",
+    idempotencyKey: req.body?.idempotencyKey
   });
   res.status(202).json(new ApiResponse(202, result, "Workflow execution queued successfully"));
 });

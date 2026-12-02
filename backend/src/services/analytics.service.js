@@ -1,6 +1,5 @@
 import Activity from "../models/Activity.js";
 import AIExecution from "../models/AIExecution.js";
-import Deployment from "../models/Deployment.js";
 import Project from "../models/Project.js";
 import ProjectMember from "../models/ProjectMember.js";
 import Task from "../models/Task.js";
@@ -27,11 +26,6 @@ async function countCompletedTasks(projectIds, from, to) {
   });
 }
 
-async function countDeployments(projectIds, from, to) {
-  if (!projectIds.length) return 0;
-  return Deployment.countDocuments(periodFilter(projectIds, from, to));
-}
-
 export async function getAnalyticsSummaryForUser(user, query) {
   const authorizedIds = await getAuthorizedProjectIdsForUser(user._id);
   let projectIds = authorizedIds;
@@ -43,12 +37,9 @@ export async function getAnalyticsSummaryForUser(user, query) {
     if (project.repository?.provider === "github") repository = project.repository.url || "";
   }
 
-  const currentPeriod = periodFilter(projectIds, query.from, query.to);
-  const [tasksCurrent, tasksPrevious, deploymentsCurrent, deploymentsPrevious, commits, taskTimeline, deploymentTimeline, deploymentStats] = await Promise.all([
+  const [tasksCurrent, tasksPrevious, commits, taskTimeline] = await Promise.all([
     countCompletedTasks(projectIds, query.from, query.to),
     countCompletedTasks(projectIds, query.previousFrom, query.previousTo),
-    countDeployments(projectIds, query.from, query.to),
-    countDeployments(projectIds, query.previousFrom, query.previousTo),
     getGitHubCommitCountForUser(user._id, {
       from: query.from,
       to: query.to,
@@ -66,32 +57,14 @@ export async function getAnalyticsSummaryForUser(user, query) {
       { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: { $ifNull: ["$updatedAt", "$createdAt"] } } }, count: { $sum: 1 } } },
       { $sort: { _id: 1 } }
     ]) : Promise.resolve([]),
-    projectIds.length ? Deployment.aggregate([
-      { $match: currentPeriod },
-      { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } }, count: { $sum: 1 } } },
-      { $sort: { _id: 1 } }
-    ]) : Promise.resolve([]),
-    projectIds.length ? Deployment.aggregate([
-      { $match: currentPeriod },
-      { $group: {
-        _id: null,
-        successful: { $sum: { $cond: [{ $eq: ["$status", "ready"] }, 1, 0] } },
-        failed: { $sum: { $cond: [{ $eq: ["$status", "failed"] }, 1, 0] } },
-        inProgress: { $sum: { $cond: [{ $in: ["$status", ["queued", "initializing", "building", "deploying"]] }, 1, 0] } },
-        avgBuildDurationMs: { $avg: { $cond: [{ $gt: ["$duration", 0] }, "$duration", null] } }
-      } }
-    ]) : Promise.resolve([])
   ]);
 
   return {
     tasksCompleted: { current: tasksCurrent, previous: tasksPrevious },
-    deployments: { current: deploymentsCurrent, previous: deploymentsPrevious },
     commits,
     activityTimeline: {
-      tasks: taskTimeline.map((row) => ({ date: row._id, count: row.count })),
-      deployments: deploymentTimeline.map((row) => ({ date: row._id, count: row.count }))
-    },
-    deploymentStats: deploymentStats[0] || { successful: 0, failed: 0, inProgress: 0, avgBuildDurationMs: null }
+      tasks: taskTimeline.map((row) => ({ date: row._id, count: row.count }))
+    }
   };
 }
 

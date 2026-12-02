@@ -22,8 +22,6 @@ const breadcrumbRoutes = {
   Playground: "/dashboard/editor/playground",
   Workflows: "/dashboard/workflows",
   Create: "/dashboard/workflows/create",
-  Developer: "/dashboard/developer/api-keys",
-  "API Keys": "/dashboard/developer/api-keys",
   Help: "/help",
   "Help Center": "/help",
   AI: "/dashboard/ai",
@@ -32,12 +30,9 @@ const breadcrumbRoutes = {
   Files: "/dashboard/files",
   Documentation: "/docs",
   Settings: "/dashboard/settings",
-  Integrations: "/dashboard/integrations",
   Search: "/search",
   Feedback: "/feedback",
-  Notifications: "/dashboard/notifications",
-  Deployments: "/dashboard/deployments",
-  Details: "/dashboard/deployments"
+  Notifications: "/dashboard/notifications"
 };
 
 export function Crumb({ items = [] }) {

@@ -63,12 +63,11 @@ export default function WorkflowsPage() {
     }
   };
 
-  const triggerWorkflowManually = async (workflow) => {
+  const runWorkflowNow = async (workflow) => {
     try {
       setRunningId(workflow._id);
-      toast(`Triggering pipeline execution for: ${workflow.name}`, "info");
+      toast(`Queueing workflow: ${workflow.name}`, "info");
       const res = await api.workflows.run(workflow._id, {
-        manualTest: true,
         triggerType: "manual",
         payload: { source: "dashboard" }
       });
@@ -80,9 +79,9 @@ export default function WorkflowsPage() {
           totalRuns: Number(item.totalRuns || 0) + 1
         } : item));
       }
-      toast(run?.status === "success" ? `Workflow ${workflow.name} executed successfully!` : `Workflow ${workflow.name} was queued.`, run?.status === "success" ? "success" : "info");
+      toast(`Workflow ${workflow.name} was queued.`, "info");
     } catch (err) {
-      toast(err.message || "Unable to trigger workflow", "error");
+      toast(err.message || "Unable to run workflow", "error");
     } finally {
       setRunningId(null);
     }
@@ -154,8 +153,8 @@ export default function WorkflowsPage() {
                   </div>
 
                   <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <button className="btn btn-outline" onClick={() => triggerWorkflowManually(wf)} disabled={isRunning} style={{ minHeight: 36, fontSize: 12, gap: 6 }} type="button">
-                      <Play size={14} style={{ color: "var(--success)" }} /> {isRunning ? "Running..." : "Manual Trigger"}
+                    <button className="btn btn-outline" onClick={() => runWorkflowNow(wf)} disabled={isRunning || status !== "active"} style={{ minHeight: 36, fontSize: 12, gap: 6 }} type="button">
+                      <Play size={14} style={{ color: "var(--success)" }} /> {isRunning ? "Running..." : "Run Now"}
                     </button>
                     <button
                       onClick={() => toggleWorkflowStatus(wf)}

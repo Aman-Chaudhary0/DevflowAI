@@ -79,6 +79,10 @@ const workflowRunSchema = new mongoose.Schema(
       ],
       default: []
     },
+    nodeExecutions: {
+      type: [mongoose.Schema.Types.Mixed],
+      default: []
+    },
     logs: {
       type: [
         {
@@ -99,6 +103,22 @@ const workflowRunSchema = new mongoose.Schema(
       default: "",
       maxlength: 200
     },
+    eventKey: {
+      type: String,
+      default: undefined,
+      maxlength: 200
+    },
+    workflowDefinitionHash: {
+      type: String,
+      default: "",
+      maxlength: 64
+    },
+    retryOf: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "WorkflowRun",
+      default: null,
+      index: true
+    },
     attemptNumber: {
       type: Number,
       default: 1,
@@ -113,6 +133,10 @@ const workflowRunSchema = new mongoose.Schema(
 workflowRunSchema.index({ workflow: 1, createdAt: -1 });
 workflowRunSchema.index({ workspace: 1, project: 1, createdAt: -1 });
 workflowRunSchema.index({ workflow: 1, idempotencyKey: 1 }, { unique: false });
+workflowRunSchema.index(
+  { workflow: 1, eventKey: 1 },
+  { unique: true, partialFilterExpression: { eventKey: { $type: "string" } } }
+);
 workflowRunSchema.index({ status: 1, createdAt: -1 });
 
 const WorkflowRun = mongoose.model("WorkflowRun", workflowRunSchema);

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Activity, Bot, ChevronRight, FileText, FolderOpen, GitCommit, Rocket, Share2, Star, Users } from "lucide-react";
+import { Activity, Bot, ChevronRight, FileText, FolderOpen, GitCommit, Share2, Star, Users } from "lucide-react";
 import { AvatarGroup, ConfirmDialog, EmptyState, PageHeader, ProgressBar, ProgressRing, StatusBadge, toast } from "@/components/dashboard-ui";
 import { Crumb } from "@/components/workspace-primitives";
 import { api } from "@/lib/api";
@@ -53,7 +53,7 @@ export default function ProjectOverviewPage() {
   const [project, setProject] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [overviewData, setOverviewData] = useState({ tasks: [], files: [], activities: [], deployments: [], documents: [], members: [] });
+  const [overviewData, setOverviewData] = useState({ tasks: [], files: [], activities: [], documents: [], members: [] });
   const [projectAction, setProjectAction] = useState("");
   const [cloneDialog, setCloneDialog] = useState(false);
 
@@ -72,7 +72,6 @@ export default function ProjectOverviewPage() {
             api.tasks.list({ projectId, limit: 100, sortBy: "updatedAt", sortOrder: "desc" }),
             api.files.listProject(projectId, { page: 1, limit: 4 }),
             api.projects.activity(projectId),
-            api.deployments.list({ projectId, page: 1, limit: 100 }),
             api.files.docs.list(projectId, { page: 1, limit: 100 }),
             api.tasks.members.project(projectId)
           ]);
@@ -82,9 +81,8 @@ export default function ProjectOverviewPage() {
               tasks: dataAt(0)?.tasks || [],
               files: dataAt(1)?.files || [],
               activities: dataAt(2)?.activity || [],
-              deployments: dataAt(3)?.deployments || [],
-              documents: dataAt(4)?.documents || [],
-              members: dataAt(5)?.members || []
+              documents: dataAt(3)?.documents || [],
+              members: dataAt(4)?.members || []
             });
           }
         }
@@ -148,7 +146,6 @@ export default function ProjectOverviewPage() {
   const openTasks = tasks.filter((task) => task.status !== "done").length;
   const overdueTasks = tasks.filter((task) => task.status !== "done" && task.dueDate && new Date(task.dueDate) < new Date()).length;
   const taskProgress = tasks.length ? Math.round((completedTasks / tasks.length) * 100) : 0;
-  const latestDeployment = overviewData.deployments[0] || null;
   const documents = overviewData.documents;
 
   async function toggleStar() {
@@ -193,7 +190,7 @@ export default function ProjectOverviewPage() {
       });
       const cloned = response?.data?.project || response?.project;
       if (!cloned?._id) throw new Error("The project was cloned, but no project link was returned.");
-      toast("Project settings cloned. Tasks, files, and deployments were not copied.", "success");
+      toast("Project settings cloned. Tasks, files, and team memberships were not copied.", "success");
       setCloneDialog(false);
       router.push(`/dashboard/projects/${cloned._id}`);
     } catch (err) {
@@ -230,7 +227,7 @@ export default function ProjectOverviewPage() {
       </section>
 
       {/* Progress + Stats */}
-      <div className="dash-grid-3 project-overview-stats">
+      <div className="dash-grid-2 project-overview-stats">
         <div className="stat-card project-overview-card project-progress-card">
           <p className="project-overview-card-title">Development Progress</p>
           <div className="project-progress-summary">
@@ -251,23 +248,6 @@ export default function ProjectOverviewPage() {
             </div>
           ))}
           <Link className="btn btn-outline project-overview-tasks-link" href={`/dashboard/projects/${projectId}/tasks`}>View project tasks <ChevronRight size={15} /></Link>
-        </div>
-        <div className="stat-card project-overview-card project-deployment-card">
-          <p className="project-overview-card-title">Deployment</p>
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl grid place-items-center" style={{ background: "color-mix(in srgb, var(--success) 15%, transparent)" }}>
-              <Rocket size={20} color="var(--success)" />
-            </div>
-            <div>
-              <StatusBadge status={latestDeployment?.status || "muted"} />
-              <p className="muted mt-1 mb-0 text-xs">{latestDeployment?.environment || "No environment"}</p>
-            </div>
-          </div>
-          <p className="muted m-0 text-xs">{latestDeployment ? `Last deploy: ${formatActivityAge(latestDeployment.createdAt)}` : "No deployments yet"}</p>
-          <p className="m-0 text-xs font-semibold">{overviewData.deployments.length} recorded deployment{overviewData.deployments.length === 1 ? "" : "s"}</p>
-          <Link className="btn btn-outline project-deployment-action" href={project.repository?.provider === "github" && project.repository?.name ? `/dashboard/deployments/create?projectId=${encodeURIComponent(projectId)}` : `/dashboard/projects/${projectId}/settings`}>
-            <Rocket size={14} /> {project.repository?.provider === "github" && project.repository?.name ? "Deploy project" : "Connect a repository"}
-          </Link>
         </div>
       </div>
 
@@ -390,7 +370,7 @@ export default function ProjectOverviewPage() {
       <ConfirmDialog
         open={cloneDialog}
         title="Clone project settings?"
-        description="This creates a new project with the same description, repository, visibility, and technology settings. Tasks, files, team memberships, and deployments are not copied."
+        description="This creates a new project with the same description, repository, visibility, and technology settings. Tasks, files, and team memberships are not copied."
         confirmLabel={projectAction === "clone" ? "Cloning…" : "Clone project"}
         onConfirm={cloneProject}
         onCancel={() => !projectAction && setCloneDialog(false)}

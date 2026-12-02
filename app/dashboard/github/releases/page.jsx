@@ -10,7 +10,7 @@ export default function ReleasesPage() {
 
   return (
     <div>
-      <PageHeader title="Releases" subtitle="Track versions, release notes, tags, and deployment milestones.">
+      <PageHeader title="Releases" subtitle="Track versions, release notes, tags, and release milestones.">
         <div className="flex gap-2 flex-wrap">
           <button className="btn btn-primary" disabled title="Release creation is not available in this read-only integration" type="button">New Release</button>
           <button className="btn btn-ghost" onClick={retry} type="button">Refresh</button>

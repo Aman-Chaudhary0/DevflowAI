@@ -31,16 +31,6 @@ const sections = [
     body: <>Open <Link href="/dashboard/analytics">Analytics</Link> for workspace-level summaries. Project analytics are available from each project. The information shown depends on the data and activity recorded in your workspace.</>,
     steps: ["Open workspace analytics from the dashboard navigation.", "Choose a project to review project-level activity.", "Use the summaries to spot changes and decide what needs attention."]
   },
-  {
-    id: "api-and-webhooks", title: "API Keys and Webhooks", summary: "Manage developer credentials and integration event destinations.",
-    body: <>Manage API credentials from <Link href="/dashboard/developer/api-keys">Developer API Keys</Link> and configure event destinations from <Link href="/dashboard/developer/webhooks">Webhooks</Link>. Treat API keys as secrets: store them securely and revoke any key that is no longer needed.</>,
-    steps: ["Create and label a key for its intended integration.", "Store the key in a secure environment variable or secret manager.", "Configure webhook destinations and verify their delivery from the developer settings."]
-  },
-  {
-    id: "deployments", title: "Deployments", summary: "Create and track deployments for connected projects.",
-    body: <>Open <Link href="/dashboard/deployments">Deployments</Link> to review workspace deployments or start a deployment from <Link href="/dashboard/deployments/create">Create Deployment</Link>. Domains can be managed from the deployments area. Available deployment options depend on your project configuration and integrations.</>,
-    steps: ["Connect or select the project to deploy.", "Review the deployment configuration before starting.", "Follow deployment status and configure domains from the deployments area."]
-  }
 ];
 
 export default function DocsPage() {

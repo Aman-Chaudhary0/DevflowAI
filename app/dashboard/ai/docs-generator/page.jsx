@@ -27,13 +27,12 @@ const docSections = [
   { id: "installation",     title: "Installation",          icon: FolderOpen, desc: "Setup guide" },
   { id: "architecture",     title: "Architecture",          icon: FileText,  desc: "System design" },
   { id: "api",              title: "API Endpoints",         icon: FileText,  desc: "API documentation" },
-  { id: "deployment",       title: "Deployment",            icon: FileText,  desc: "Deploy guide" },
   { id: "environment",      title: "Environment Variables", icon: FileText,  desc: "Config guide" },
   { id: "folder-structure", title: "Folder Structure",      icon: FolderOpen, desc: "Project layout" },
   { id: "contributors",     title: "Contributors",          icon: FileText,  desc: "Team info" },
 ];
 
-const DEFAULT_SELECTED = new Set(["readme", "installation", "architecture", "api", "deployment", "environment", "folder-structure"]);
+const DEFAULT_SELECTED = new Set(["readme", "installation", "architecture", "api", "environment", "folder-structure"]);
 
 export default function AIDocsGeneratorPage() {
   const [uploadMethod, setUploadMethod] = useState("description"); // description, github, code

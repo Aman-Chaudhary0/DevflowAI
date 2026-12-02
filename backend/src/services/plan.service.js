@@ -17,8 +17,7 @@ export const PLANS = {
       projects: 3,
       teamMembers: 1,
       aiCredits: 1000,
-      storage: 1024 * 1024 * 100, // 100 MB
-      deployments: 10
+      storage: 1024 * 1024 * 100 // 100 MB
     }
   },
   pro: {
@@ -39,8 +38,7 @@ export const PLANS = {
       projects: 20,
       teamMembers: 10,
       aiCredits: 10000,
-      storage: 1024 * 1024 * 1024 * 100, // 100 GB
-      deployments: 200
+      storage: 1024 * 1024 * 1024 * 100 // 100 GB
     }
   },
   team: {
@@ -61,8 +59,7 @@ export const PLANS = {
       projects: Infinity,
       teamMembers: Infinity,
       aiCredits: Infinity,
-      storage: Infinity,
-      deployments: Infinity
+      storage: Infinity
     }
   }
 };

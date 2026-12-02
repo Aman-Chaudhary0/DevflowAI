@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { BadgeCheck, CreditCard, HardDrive, Layers3, Receipt, Rocket, Sparkles, Users } from "lucide-react";
+import { BadgeCheck, CreditCard, HardDrive, Layers3, Receipt, Sparkles, Users } from "lucide-react";
 import { ConfirmDialog, PageHeader, toast } from "@/components/dashboard-ui";
 import { Crumb } from "@/components/workspace-primitives";
 import { api } from "@/lib/api";
@@ -137,7 +137,6 @@ export default function Billing() {
     { label: "AI tokens this period", value: usage.aiCredits || 0, limit: limits.aiCredits, icon: Sparkles, format: formatNumber },
     { label: "Projects", value: usage.projects || 0, limit: limits.projects, icon: Layers3, format: formatNumber },
     { label: "Team members", value: usage.teamMembers || 0, limit: limits.teamMembers, icon: Users, format: formatNumber },
-    { label: "Deployments this period", value: usage.deployments || 0, limit: limits.deployments, icon: Rocket, format: formatNumber },
     { label: "Storage used", value: usage.storageBytes || 0, limit: limits.storage, icon: HardDrive, format: formatBytes }
   ];
 

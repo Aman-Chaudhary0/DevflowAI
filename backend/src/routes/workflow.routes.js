@@ -18,7 +18,8 @@ import {
   updateWorkflowSchema,
   workflowParamsSchema,
   workflowRunParamsSchema,
-  workflowStatusSchema
+  workflowStatusSchema,
+  triggerWorkflowSchema
 } from "../validators/workflow.validator.js";
 
 const router = Router();
@@ -29,7 +30,7 @@ router.get("/:workflowId", requireAuth, validate(workflowParamsSchema), getWorkf
 router.patch("/:workflowId", requireAuth, validate(workflowParamsSchema), validate(updateWorkflowSchema), updateWorkflow);
 router.delete("/:workflowId", requireAuth, validate(workflowParamsSchema), deleteWorkflow);
 router.post("/:workflowId/status", requireAuth, validate(workflowParamsSchema), validate(workflowStatusSchema), changeWorkflowStatus);
-router.post("/:workflowId/run", requireAuth, validate(workflowParamsSchema), triggerWorkflow);
+router.post("/:workflowId/run", requireAuth, validate(workflowParamsSchema), validate(triggerWorkflowSchema), triggerWorkflow);
 router.get("/:workflowId/runs", requireAuth, validate(workflowParamsSchema), listWorkflowRuns);
 router.get("/:workflowId/runs/:runId", requireAuth, validate(workflowRunParamsSchema), getWorkflowRun);
 router.post("/:workflowId/runs/:runId/retry", requireAuth, validate(workflowRunParamsSchema), retryWorkflowRun);

@@ -173,7 +173,7 @@ export default function RepositoryDetailsPage() {
       {/* Tab Content */}
       {activeTab === "Overview" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-          <div className="dash-grid-3">
+        <div className="dash-grid-2">
             <div className="stat-card" style={{ gap: 14 }}>
               <p style={{ margin: 0, fontWeight: 700, fontSize: 15 }}>Latest Commit</p>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -187,20 +187,6 @@ export default function RepositoryDetailsPage() {
                 <span style={{ padding: "2px 8px", background: "color-mix(in srgb, var(--primary) 15%, transparent)", color: "var(--primary)", borderRadius: 6, fontSize: 11, fontWeight: 600 }}>{repo.defaultBranch}</span>
                 <span className="muted" style={{ fontSize: 12 }}>{latestCommit?.commit?.author?.date ? new Date(latestCommit.commit.author.date).toLocaleString() : ""}</span>
               </div>
-            </div>
-
-            <div className="stat-card" style={{ gap: 14 }}>
-              <p style={{ margin: 0, fontWeight: 700, fontSize: 15 }}>Deployment Status</p>
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <div style={{ width: 40, height: 40, borderRadius: 10, background: "color-mix(in srgb, var(--success) 15%, transparent)", display: "grid", placeItems: "center" }}>
-                  <Rocket size={18} color="var(--success)" />
-                </div>
-                <div>
-                  <p style={{ margin: "0 0 2px", fontWeight: 700, fontSize: 14 }}>Unavailable</p>
-                  <p className="muted" style={{ margin: 0, fontSize: 12 }}>No deployment provider is connected</p>
-                </div>
-              </div>
-              <StatusBadge status="info" />
             </div>
 
             <div className="stat-card" style={{ gap: 14 }}>
